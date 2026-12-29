@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 // import { startNewResumeAction } from "@/app/actions/userWork";
 import { useUserStore } from "@/store/useUserStore";
@@ -9,10 +9,12 @@ export default function NewResumeStarter() {
   const router = useRouter();
   const userId = useUserStore((state) => state.user?.id);
   const [isLoading, setIsLoading] = useState(false);
+  const startLockRef = useRef(false);
 
   const handleStartWork = async () => {
-    if (!userId) return;
+    if (!userId || startLockRef.current) return;
 
+    startLockRef.current = true;
     setIsLoading(true);
     try {
       const res = await autoAssignAndGetId(userId);
@@ -26,6 +28,7 @@ export default function NewResumeStarter() {
     } catch (err) {
       console.error("Initialization failed:", err);
     } finally {
+      startLockRef.current = false;
       setIsLoading(false);
     }
   };

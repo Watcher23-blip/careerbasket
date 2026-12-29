@@ -16,4 +16,7 @@ const querySchema = new mongoose.Schema({
   }]
 }, { timestamps: true });
 
+querySchema.index({ user: 1, updatedAt: -1 });
+querySchema.index({ updatedAt: -1 });
+
 export default mongoose.models.Query || mongoose.model("Query", querySchema);

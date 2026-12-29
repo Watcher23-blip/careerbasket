@@ -1,14 +1,19 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react"; // ✅ FIXED: Added missing useMemo import
-import { getAllUsers, manageUserAccess } from "@/app/actions/admin";
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { getUsersPaginated, exportUsersByIds, manageUserAccess } from "@/app/actions/admin";
 import { exportToCSV } from "@/lib/exportCSV";
 import { robotoSlab, ubuntu, passero } from "@/lib/fonts";
+import LiveClock from "@/components/LiveClock";
+import GlobalSkeleton from "@/components/GlobalSkeleton";
 import {
-  Mail, Loader2, Download, CheckSquare,
-  Square, Search, Calendar, Activity, Power, Save, Plus,
-  SlidersHorizontal, ArrowUpDown, RotateCcw, X, ChevronDown, Users, ShieldCheck, ShieldX
+  Loader2, Download, CheckSquare,
+  Square, Search, Calendar, Power, Save, Plus,
+  SlidersHorizontal, ArrowUpDown, RotateCcw, X, ChevronDown, Users, ShieldCheck, ShieldX,
+  ChevronLeft, ChevronRight
 } from "lucide-react";
+
+const USERS_PER_PAGE = 25;
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState([]);
@@ -16,9 +21,13 @@ export default function AdminUsersPage() {
   const [isActionLoading, setIsActionLoading] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
-  const [currentTime, setCurrentTime] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [manualDates, setManualDates] = useState({});
   const [filterOpen, setFilterOpen] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [counts, setCounts] = useState({ total: 0, active: 0, blocked: 0 });
 
   const [filters, setFilters] = useState({
     status: "all", kyc: "all", bank: "all",
@@ -26,77 +35,59 @@ export default function AdminUsersPage() {
   });
   const [pendingFilters, setPendingFilters] = useState({ ...filters });
 
-  const fetchData = useCallback(async (isInitial = false) => {
-    if (isInitial) setLoading(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
+
+  const fetchData = useCallback(async () => {
     try {
-      const result = await getAllUsers();
-      if (result.success) setUsers(result.data);
+      const result = await getUsersPaginated({
+        page: currentPage,
+        limit: USERS_PER_PAGE,
+        search: debouncedSearch,
+        ...filters,
+      });
+      if (result.success) {
+        setUsers(result.data);
+        setTotalPages(result.totalPages || 1);
+        setTotalCount(result.totalCount || 0);
+        if (result.counts) setCounts(result.counts);
+      }
     } catch (error) {
       console.error("Audit Sync Error:", error);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [currentPage, debouncedSearch, filters]);
 
-  // Isolated Initialization Loop: Fires exactly once on mount
   useEffect(() => {
-    fetchData(true);
-  }, [fetchData]);
+    let cancelled = false;
+    getUsersPaginated({
+      page: currentPage,
+      limit: USERS_PER_PAGE,
+      search: debouncedSearch,
+      ...filters,
+    })
+      .then((result) => {
+        if (!cancelled && result.success) {
+          setUsers(result.data);
+          setTotalPages(result.totalPages || 1);
+          setTotalCount(result.totalCount || 0);
+          if (result.counts) setCounts(result.counts);
+        }
+      })
+      .catch((error) => console.error("Audit Sync Error:", error))
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [currentPage, debouncedSearch, filters]);
 
-  // Isolated Clock Timer Loop: Prevents redundant one-second data sweeps
-  useEffect(() => {
-    const tick = () => setCurrentTime(new Date().toLocaleTimeString("en-IN", { hour12: true }));
-    tick();
-    const interval = setInterval(tick, 1000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const filteredUsers = useMemo(() => {
-    const cleanSearch = searchTerm.trim().toLowerCase();
-
-    let result = users.filter(u => {
-      const nameMatch = (u.name || "").toLowerCase().includes(cleanSearch);
-      const idMatch = (u.loginId || "").toLowerCase().includes(cleanSearch);
-      const emailMatch = (u.email || "").toLowerCase().includes(cleanSearch);
-      return nameMatch || idMatch || emailMatch;
-    });
-
-    if (filters.status !== "all") {
-      result = result.filter(u => filters.status === "active" ? u.isActive : !u.isActive);
-    }
-    if (filters.kyc !== "all") {
-      result = result.filter(u => (u.kycStatus || "pending") === filters.kyc);
-    }
-    if (filters.bank !== "all") {
-      result = result.filter(u => (u.bankDetailsStatus || "pending") === filters.bank);
-    }
-    if (filters.endDateFrom) {
-      result = result.filter(u => u.endDate && new Date(u.endDate) >= new Date(filters.endDateFrom));
-    }
-    if (filters.endDateTo) {
-      result = result.filter(u => u.endDate && new Date(u.endDate) <= new Date(filters.endDateTo));
-    }
-
-    result.sort((a, b) => {
-      let valA, valB;
-      if (filters.sortBy === "name") {
-        valA = a.name || ""; valB = b.name || "";
-      } else if (filters.sortBy === "endDate") {
-        valA = a.endDate ? new Date(a.endDate).getTime() : 0;
-        valB = b.endDate ? new Date(b.endDate).getTime() : 0;
-      } else if (filters.sortBy === "approved") {
-        valA = a.stats?.approvedCount || 0; valB = b.stats?.approvedCount || 0;
-      } else if (filters.sortBy === "joinDate") {
-        valA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        valB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      }
-
-      if (valA < valB) return filters.sortDir === "asc" ? -1 : 1;
-      if (valA > valB) return filters.sortDir === "asc" ? 1 : -1;
-      return 0;
-    });
-    return result;
-  }, [users, searchTerm, filters]);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -131,6 +122,13 @@ export default function AdminUsersPage() {
           }
           return u;
         }));
+        if (typeof updates.isActive !== "undefined") {
+          setCounts((prev) => ({
+            ...prev,
+            active: updates.isActive ? prev.active + 1 : Math.max(0, prev.active - 1),
+            blocked: updates.isActive ? Math.max(0, prev.blocked - 1) : prev.blocked + 1,
+          }));
+        }
 
         setManualDates(prev => { const next = { ...prev }; delete next[userId]; return next; });
       } else {
@@ -146,12 +144,23 @@ export default function AdminUsersPage() {
   const toggleSelect = (id) =>
     setSelectedIds(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]);
 
-  const toggleSelectAll = () =>
-    setSelectedIds(selectedIds.length === filteredUsers.length ? [] : filteredUsers.map(u => u._id));
+  const allPageSelected = users.length > 0 && users.every((u) => selectedSet.has(u._id));
 
-  const handleExportCSV = () => {
+  const toggleSelectAll = () => {
+    if (allPageSelected) {
+      const pageIds = new Set(users.map((u) => u._id));
+      setSelectedIds((prev) => prev.filter((id) => !pageIds.has(id)));
+    } else {
+      const toAdd = users.map((u) => u._id).filter((id) => !selectedSet.has(id));
+      setSelectedIds((prev) => [...prev, ...toAdd]);
+    }
+  };
+
+  const handleExportCSV = async () => {
     if (!selectedIds.length) return;
-    const selectedData = users.filter(u => selectedIds.includes(u._id));
+    const res = await exportUsersByIds(selectedIds);
+    const selectedData = res?.success ? res.data : users.filter((u) => selectedSet.has(u._id));
+    if (!selectedData.length) return;
     const formatted = selectedData.map(u => ({
       Login_ID: u.loginId, Password: u.password, Full_Name: u.name,
       Email: u.email, Phone_Number: u.phone,
@@ -167,27 +176,29 @@ export default function AdminUsersPage() {
     exportToCSV(formatted, "User_Audit_Report", Object.keys(formatted[0]));
   };
 
-  const applyFilters = () => { setFilters({ ...pendingFilters }); setFilterOpen(false); };
+  const applyFilters = () => {
+    setFilters({ ...pendingFilters });
+    setCurrentPage(1);
+    setFilterOpen(false);
+  };
   const resetFilters = () => {
     const def = { status: "all", kyc: "all", bank: "all", endDateFrom: "", endDateTo: "", sortBy: "name", sortDir: "asc" };
-    setFilters(def); setPendingFilters(def); setFilterOpen(false);
+    setFilters(def);
+    setPendingFilters(def);
+    setCurrentPage(1);
+    setFilterOpen(false);
   };
 
-  if (loading && users.length === 0) return (
-    <div className="h-screen flex flex-col items-center justify-center bg-white gap-3">
-      <Loader2 className="animate-spin text-black" size={32} />
-      <span className={`${passero.className} text-xs tracking-widest text-zinc-400 uppercase`}>Syncing Users Matrix...</span>
-    </div>
-  );
+  if (loading && users.length === 0) return <GlobalSkeleton type="table" count={8} />;
 
   
   return (
-    <div className={`p-6 lg:p-10 min-h-screen bg-white ${ubuntu.className} text-black`}>
+    <div className={`p-4 sm:p-6 lg:p-10 min-h-screen bg-white ${ubuntu.className} text-black`}>
 
       {/* --- HEADER --- */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 mb-10 border-b border-zinc-200 pb-6 bg-white shrink-0">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 mb-8 sm:mb-10 border-b border-zinc-200 pb-6 bg-white shrink-0">
         <div>
-          <h1 className={`${robotoSlab.className} text-4xl font-black uppercase tracking-tight`}>
+          <h1 className={`${robotoSlab.className} text-3xl sm:text-4xl font-black uppercase tracking-tight`}>
             User <span className="text-zinc-400 font-light">Directory</span>
           </h1>
           <p className="text-[9px] font-mono tracking-widest text-zinc-400 mt-1 uppercase">Staged Agent Profiles & Access Regulators</p>
@@ -226,9 +237,9 @@ export default function AdminUsersPage() {
       {/* --- STATS COUNTERS --- */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
         {[
-          { label: "Total Registries", value: users.length, icon: <Users size={16} />, color: "text-black", bg: "bg-zinc-50 border-zinc-200" },
-          { label: "Active Connections", value: users.filter(u => u.isActive).length, icon: <ShieldCheck size={16} />, color: "text-emerald-600", bg: "bg-emerald-50/40 border-emerald-100" },
-          { label: "Blocked Workstations", value: users.filter(u => !u.isActive).length, icon: <ShieldX size={16} />, color: "text-rose-600", bg: "bg-rose-50/40 border-rose-100" },
+          { label: "Total Registries", value: counts.total, icon: <Users size={16} />, color: "text-black", bg: "bg-zinc-50 border-zinc-200" },
+          { label: "Active Connections", value: counts.active, icon: <ShieldCheck size={16} />, color: "text-emerald-600", bg: "bg-emerald-50/40 border-emerald-100" },
+          { label: "Blocked Workstations", value: counts.blocked, icon: <ShieldX size={16} />, color: "text-rose-600", bg: "bg-rose-50/40 border-rose-100" },
         ].map(s => (
           <div key={s.label} className={`flex items-center gap-4 p-5 rounded-xl border-2 ${s.bg} select-none`}>
             <div className={s.color}>{s.icon}</div>
@@ -248,7 +259,7 @@ export default function AdminUsersPage() {
               <tr className="bg-slate-50 border-b border-slate-200 font-black uppercase tracking-widest text-[9px] text-slate-400 select-none">
                 <th className="px-5 py-4 w-12 text-center">
                   <button onClick={toggleSelectAll} className="cursor-pointer">
-                    {selectedIds.length === filteredUsers.length && filteredUsers.length > 0
+                    {allPageSelected
                       ? <CheckSquare size={14} className="text-black" />
                       : <Square size={14} className="text-zinc-300" />}
                   </button>
@@ -259,15 +270,15 @@ export default function AdminUsersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 font-medium text-xs">
-              {filteredUsers.length === 0 ? (
+              {users.length === 0 ? (
                 <tr>
                   <td colSpan={11} className="text-center py-20 font-mono font-bold text-zinc-300 uppercase tracking-wider">
                     No profile matches found inside matching tracking vector.
                   </td>
                 </tr>
               ) : (
-                filteredUsers.map((user, idx) => {
-                  const isSelected = selectedIds.includes(user._id);
+                users.map((user, idx) => {
+                  const isSelected = selectedSet.has(user._id);
                   const isUserActionLoading = isActionLoading === user._id;
                   const displayEndDate = manualDates[user._id] || (user.endDate ? new Date(user.endDate).toISOString().split('T')[0] : "");
                   const isExpired = user.endDate && new Date(user.endDate) < new Date();
@@ -390,18 +401,39 @@ export default function AdminUsersPage() {
         </div>
 
         {/* --- FOOTER --- */}
-        <div className="px-5 py-3 border-t border-zinc-200 flex items-center justify-between bg-slate-50/50 select-none">
+        <div className="px-5 py-3 border-t border-zinc-200 flex flex-wrap items-center justify-between gap-4 bg-slate-50/50 select-none">
           <p className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider">
-            Registry Index size: <span className="font-bold text-zinc-700">{filteredUsers.length}</span> profiles loaded
+            Registry Index size: <span className="font-bold text-zinc-700">{totalCount}</span> matching profiles
             {selectedIds.length > 0 && <> · <span className="font-bold text-black">{selectedIds.length} flagged active</span></>}
           </p>
-          <p className="text-[10px] font-mono text-zinc-400 uppercase tracking-widest">{currentTime || "--:--:--"}</p>
+          {totalPages > 1 && (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage === 1 || loading}
+                className="p-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:border-black disabled:opacity-30 cursor-pointer"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <span className="text-[10px] font-mono font-bold text-zinc-500 uppercase">
+                Page {currentPage} / {totalPages}
+              </span>
+              <button
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages || loading}
+                className="p-1.5 rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:border-black disabled:opacity-30 cursor-pointer"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
+          <LiveClock className="text-[10px] font-mono text-zinc-400 uppercase tracking-widest" />
         </div>
       </div>
 
       {/* ── FILTER MATRIX OVERLAY PANEL ── */}
       {filterOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
           <div className="bg-white rounded-2xl border border-zinc-200 shadow-2xl w-full max-w-md mx-4 overflow-hidden">
             <div className="flex items-center justify-between px-6 py-5 border-b border-zinc-100 shrink-0">
               <div className="flex items-center gap-3">

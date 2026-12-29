@@ -1,21 +1,21 @@
 
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
   Loader2,
-  UserPlus,
   ArrowRight,
   CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
   ShieldCheck,
   UserRound,
   Mail,
   Phone,
 } from "lucide-react";
 import Image from "next/image";
-import { registerUser } from "@/app/actions/auth";
+import { registerUser, resendSignupEmail } from "@/app/actions/auth";
 import { robotoSlab, ubuntu } from "@/lib/fonts";
 
 export default function RegisterPage() {
@@ -27,9 +27,19 @@ export default function RegisterPage() {
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
+  const [signupResult, setSignupResult] = useState(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
+  const [resendFeedback, setResendFeedback] = useState(null);
+  const submitLockRef = useRef(false);
 
-  const router = useRouter();
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -48,7 +58,7 @@ export default function RegisterPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (loading) return;
+    if (loading || submitLockRef.current) return;
 
     const name = formData.name.trim();
     const email = formData.email.trim().toLowerCase();
@@ -69,6 +79,7 @@ export default function RegisterPage() {
       return;
     }
 
+    submitLockRef.current = true;
     setLoading(true);
     setError("");
 
@@ -81,16 +92,13 @@ export default function RegisterPage() {
       const res = await registerUser(data);
 
       if (res && res.success) {
-        setIsSuccess(true);
-
-        window.setTimeout(() => {
-          router.push(
-            "/login?message=" +
-            encodeURIComponent(
-              "Registration successful. Please check your email for your credentials."
-            )
-          );
-        }, 3000);
+        setSignupResult({
+          emailSent: Boolean(res.emailSent),
+          email: res.email || email,
+          message: res.message,
+        });
+        setResendCooldown(res.cooldownSeconds || 0);
+        setResendFeedback(null);
       } else {
         setError(
           (res && res.error) ||
@@ -102,38 +110,148 @@ export default function RegisterPage() {
         "Unable to connect to the server. Please try again."
       );
     } finally {
+      submitLockRef.current = false;
       setLoading(false);
     }
   };
 
-  if (isSuccess) {
+  const handleResendEmail = async () => {
+    if (!signupResult?.email || resending || resendCooldown > 0) return;
+
+    setResending(true);
+    setResendFeedback(null);
+
+    try {
+      const res = await resendSignupEmail(signupResult.email);
+      if (res?.success) {
+        setSignupResult((prev) =>
+          prev
+            ? {
+                ...prev,
+                emailSent: true,
+                message: res.message || "Your credentials email has been sent.",
+              }
+            : prev
+        );
+        setResendFeedback({
+          type: "success",
+          text: res.message || "Email sent! Please check your inbox and spam folder.",
+        });
+        setResendCooldown(res.cooldownSeconds ?? 60);
+      } else {
+        setResendFeedback({
+          type: "error",
+          text: res?.error || "Unable to resend email right now.",
+        });
+        const nextWait = res?.remainingSeconds ?? res?.cooldownSeconds ?? 0;
+        if (nextWait > 0) {
+          setResendCooldown(nextWait);
+        }
+      }
+    } catch {
+      setResendFeedback({
+        type: "error",
+        text: "Unable to connect to the server. Please try again.",
+      });
+    } finally {
+      setResending(false);
+    }
+  };
+
+  if (signupResult) {
+    const { emailSent, email, message } = signupResult;
+    const loginUrl =
+      "/login?message=" +
+      encodeURIComponent(
+        emailSent
+          ? "Registration successful. Please check your email for your credentials."
+          : "Your account is ready. If you haven't received your credentials email, please contact support."
+      );
+
     return (
       <main
         className={`flex min-h-[100dvh] items-center justify-center bg-[#edf1f7] p-3 sm:p-6 ${ubuntu.className}`}
       >
         <section className="w-[90vw] max-w-[480px] rounded-3xl border border-slate-200 bg-white p-7 text-center shadow-xl sm:p-10">
-          <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50">
-            <CheckCircle2 size={36} className="text-emerald-600" />
+          <div
+            className={`mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl ${
+              emailSent ? "bg-emerald-50" : "bg-amber-50"
+            }`}
+          >
+            {emailSent ? (
+              <CheckCircle2 size={36} className="text-emerald-600" />
+            ) : (
+              <AlertTriangle size={36} className="text-amber-600" />
+            )}
           </div>
 
-          <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">
-            Registration complete
+          <p
+            className={`mb-2 text-xs font-bold uppercase tracking-[0.16em] ${
+              emailSent ? "text-emerald-700" : "text-amber-700"
+            }`}
+          >
+            {emailSent ? "Registration complete" : "Account created — email pending"}
           </p>
 
           <h1
             className={`${robotoSlab.className} text-3xl font-semibold text-slate-900`}
           >
-            Request Sent!
+            {emailSent ? "Check Your Email" : "Email Not Sent Yet"}
           </h1>
 
-          <p className="mt-3 text-sm leading-6 text-slate-500">
-            Your registration was submitted successfully.
-            Please check your email for your credentials.
+          <p className="mt-3 text-sm leading-6 text-slate-600">
+            {message}
           </p>
 
-          <div className="mt-6 flex items-center justify-center gap-2 text-xs text-slate-400">
-            <Loader2 size={14} className="animate-spin" />
-            Redirecting to login...
+          <p className="mt-2 text-xs text-slate-400">
+            Target inbox: <span className="font-semibold text-slate-600">{email}</span>
+          </p>
+
+          {resendFeedback && (
+            <div
+              role="status"
+              className={`mt-4 rounded-xl border px-4 py-3 text-xs leading-5 ${
+                resendFeedback.type === "success"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                  : "border-red-200 bg-red-50 text-red-700"
+              }`}
+            >
+              {resendFeedback.text}
+            </div>
+          )}
+
+          <div className="mt-6 flex flex-col gap-3">
+            <button
+              type="button"
+              onClick={handleResendEmail}
+              disabled={resending || resendCooldown > 0}
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:border-slate-300 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {resending ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" />
+                  Sending email...
+                </>
+              ) : resendCooldown > 0 ? (
+                <>
+                  <RefreshCw size={15} />
+                  Resend email ({resendCooldown}s)
+                </>
+              ) : (
+                <>
+                  <RefreshCw size={15} />
+                  Resend email
+                </>
+              )}
+            </button>
+
+            <Link
+              href={loginUrl}
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#102b4e] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1c477b]"
+            >
+              Continue to Login
+              <ArrowRight size={15} />
+            </Link>
           </div>
         </section>
       </main>
@@ -176,12 +294,6 @@ export default function RegisterPage() {
 
 
         <section className="relative flex min-w-0 flex-col justify-center overflow-hidden bg-white px-5 py-7 sm:px-8 sm:py-9 lg:px-10 lg:py-6 xl:px-12">
-          {/* Subtle background accent */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-blue-50/80 blur-3xl"
-          />
-
           <div className="relative z-10 mx-auto w-full max-w-md">
             {/* Top navigation */}
             <div className="mb-7 flex items-center justify-between sm:mb-8">
@@ -356,7 +468,7 @@ export default function RegisterPage() {
                 />
                 <p className="max-w-sm text-center text-[11px] leading-5 text-slate-500">
                   Your information is used to process your DTS registration and is
-                  handled according to the application's privacy practices.
+                  handled according to the application&apos;s privacy practices.
                 </p>
               </div>
             </div>

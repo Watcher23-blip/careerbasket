@@ -10,6 +10,7 @@ const nextConfig = {
     ],
   },
   experimental: {
+    proxyClientMaxBodySize: '50mb',
     serverActions: {
       allowedOrigins: ['datatechservice.in', 'www.datatechservice.in'],
       bodySizeLimit: '50mb',

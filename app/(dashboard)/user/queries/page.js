@@ -1,46 +1,55 @@
 import connectDB from "@/lib/db";
+import { getServerSession } from "@/lib/auth";
+import { redirect } from "next/navigation";
 import Query from "@/models/Queries";
-import { cookies } from "next/headers";
+import Link from "next/link";
 import { passero, robotoSlab } from "@/lib/fonts";
 import ChatInterface from "@/components/ChatInterface";
+import SubmitTicketButton from "@/components/SubmitTicketButton";
 import { createTicket } from "@/app/actions/queries";
-import { Plus, MessageSquare, ShieldCheck, CreditCard, ChevronDown, UserCircle, Briefcase, Info } from "lucide-react";
-import { useUserStore } from "@/store/useUserStore";
+import { Plus, MessageSquare, ShieldCheck, CreditCard, ChevronDown, UserCircle, Briefcase, Info, ArrowLeft } from "lucide-react";
 
 export default async function QueriesPage({ searchParams }) {
+  const session = await getServerSession();
+  if (!session) redirect("/login");
+
   await connectDB();
-  const userId = (await cookies()).get('userId')?.value;
+  const userId = session.userId;
 
-  // Fetch tickets for David Kumar
-  const userQueries = await Query.find({ user: userId }).sort({ updatedAt: -1 }).lean();
+  // Fetch recent tickets for the authenticated user
+  const userQueries = await Query.find({ user: userId })
+    .sort({ updatedAt: -1 })
+    .limit(50)
+    .lean();
 
-  const user = useUserStore.getState().user; // Access user from Zustand store
   const params = await searchParams;
   const selectedId = params.id;
   const isCreating = params.new === 'true';
   const activeQuery = userQueries.find(q => q._id.toString() === selectedId);
 
+  const hasDetailOpen = Boolean(isCreating || activeQuery);
+
   return (
-    <div className="flex h-[calc(100vh-80px)] bg-[#F8FAFC] text-left font-sans">
+    <div className="flex flex-col md:flex-row h-[calc(100dvh-3.5rem)] lg:h-[calc(100vh-80px)] bg-[#F8FAFC] text-left font-sans">
 
       {/* ─── SIDEBAR: TICKET REPOSITORY ─── */}
-      <div className="w-96 bg-white border-r border-slate-200 flex flex-col shadow-sm">
-        <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-white sticky top-0 z-20">
+      <div className={`${hasDetailOpen ? 'hidden md:flex' : 'flex'} w-full md:w-80 lg:w-96 bg-white border-r border-slate-200 flex-col shadow-sm h-full`}>
+        <div className="p-5 sm:p-6 border-b border-slate-100 flex justify-between items-center bg-white sticky top-0 z-20">
           <div className="flex flex-col text-left">
             <h2 className={`${passero.className} text-[11px] tracking-[4px] uppercase text-slate-400`}>Support Node</h2>
             <span className="text-[10px] font-bold text-slate-900 uppercase tracking-tight">Active Syncs</span>
           </div>
-          <a href="?new=true" className="p-2.5 bg-violet-600 text-white rounded-xl hover:bg-violet-700 transition-all shadow-lg shadow-violet-100 active:scale-95">
+          <Link href="?new=true" className="p-2.5 bg-violet-600 text-white rounded-xl hover:bg-violet-700 transition-colors shadow-lg shadow-violet-100 active:scale-95">
             <Plus size={18} />
-          </a>
+          </Link>
         </div>
 
         <div className="flex-1 overflow-y-auto">
           {userQueries.map(q => {
             const isActive = selectedId === q._id.toString();
             return (
-              <a href={`?id=${q._id}`} key={q._id.toString()} className="block group">
-                <div className={`p-6 border-b border-slate-50 transition-all relative ${isActive ? 'bg-slate-50' : 'hover:bg-slate-50/50'}`}>
+              <Link href={`?id=${q._id}`} key={q._id.toString()} className="block group">
+                <div className={`p-5 sm:p-6 border-b border-slate-50 transition-colors relative ${isActive ? 'bg-slate-50' : 'hover:bg-slate-50/50'}`}>
                   {isActive && <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-violet-600" />}
                   <div className="flex justify-between items-start mb-3">
                     <span className="text-[9px] font-black text-slate-400 tracking-widest uppercase">#{q._id.toString().slice(-6)}</span>
@@ -51,25 +60,32 @@ export default async function QueriesPage({ searchParams }) {
                   </h3>
                   <CategoryTag category={q.category} />
                 </div>
-              </a>
+              </Link>
             );
           })}
         </div>
       </div>
 
       {/* ─── MAIN: COMMUNICATION CONSOLE ─── */}
-      <div className="flex-1 flex flex-col bg-[#F8FAFC]">
+      <div className={`${hasDetailOpen ? 'flex' : 'hidden md:flex'} flex-1 flex-col bg-[#F8FAFC] min-w-0 h-full`}>
+        {hasDetailOpen && (
+          <div className="md:hidden shrink-0 px-4 py-3 bg-white border-b border-slate-200 flex items-center">
+            <Link href="/user/queries" className="inline-flex items-center gap-2 text-xs font-bold uppercase text-slate-600">
+              <ArrowLeft size={16} /> All Tickets
+            </Link>
+          </div>
+        )}
         {isCreating ? (
-          <div className="flex-1 flex items-center justify-center p-8 overflow-y-auto">
-            <form action={createTicket} className="w-full max-w-2xl bg-white rounded-[2.5rem] border border-slate-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-500">
+          <div className="flex-1 flex items-center justify-center p-4 sm:p-8 overflow-y-auto">
+            <form action={createTicket} className="w-full max-w-2xl bg-white rounded-3xl sm:rounded-[2.5rem] border border-slate-200 shadow-xl overflow-hidden">
 
-              <div className="bg-slate-900 p-10 text-white text-left">
-                <h2 className={`${passero.className} text-xl uppercase tracking-[0.3em]`}>Initialize Support Sync</h2>
-                <p className="text-[10px] font-black text-slate-400 mt-2 uppercase tracking-[0.2em]">Connection: {user?.loginId || "DTS Node"}</p>
+              <div className="bg-slate-900 p-6 sm:p-10 text-white text-left">
+                <h2 className={`${passero.className} text-lg sm:text-xl uppercase tracking-[0.2em] sm:tracking-[0.3em]`}>Initialize Support Sync</h2>
+                <p className="text-[10px] font-black text-slate-400 mt-2 uppercase tracking-[0.2em]">Connection: {session.loginId || "DTS Node"}</p>
               </div>
 
-              <div className="p-10 space-y-10">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+              <div className="p-6 sm:p-10 space-y-6 sm:space-y-10">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-10">
 
                   {/* CLEAN DROPDOWN (Fixed overlapping from image_e882a3.png) */}
                   <div className="space-y-3 text-left">
@@ -115,13 +131,8 @@ export default async function QueriesPage({ searchParams }) {
                 </div>
 
                 <div className="flex items-center justify-between pt-6 border-t border-slate-100">
-                  <a href="/user/queries" className="text-[10px] font-black text-slate-300 uppercase tracking-widest hover:text-red-500 transition-all">Discard Ticket</a>
-                  <button
-                    type="submit"
-                    className="px-14 py-4 bg-violet-600 text-white rounded-2xl font-bold text-[10px] tracking-[0.2em] hover:bg-violet-700 transition-all shadow-xl shadow-violet-100 uppercase active:scale-95"
-                  >
-                    Open Ticket
-                  </button>
+                  <Link href="/user/queries" className="text-[10px] font-black text-slate-300 uppercase tracking-widest hover:text-red-500 transition-colors">Discard Ticket</Link>
+                  <SubmitTicketButton />
                 </div>
               </div>
             </form>

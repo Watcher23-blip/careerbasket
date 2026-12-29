@@ -1,13 +1,19 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
-import { getAllUsers, getReassignableResumes, executeBulkReassign } from "@/app/actions/admin";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import {
+  getUsersPaginated,
+  getReassignableResumesPaginated,
+  getTopAvailableReassignables,
+  executeBulkReassign,
+} from "@/app/actions/admin";
 import { passero, robotoSlab } from "@/lib/fonts";
 import { toast } from "sonner";
+import GlobalSkeleton from "@/components/GlobalSkeleton";
 import {
   Loader2, Zap, Search, Square, CheckSquare,
-  MousePointer2, ArrowRight, ShieldCheck, Lock,
-  ChevronLeft, ChevronRight, CheckCheck, X, Users, Database, Hash
+  MousePointer2, ArrowRight, Lock,
+  ChevronLeft, ChevronRight, X, Users, Database, Hash
 } from "lucide-react";
 
 const RESUME_PAGE_SIZE = 20;
@@ -18,124 +24,135 @@ export default function AdminReassignPage() {
   const [resumes, setResumes] = useState([]);
   const [selectedUser, setSelectedUser] = useState(null);
 
-  // Cart Cache Array holding all accumulative selections across multiple sequential lookups
   const [selectedResumes, setSelectedResumes] = useState([]);
-
-  // Custom numeric input allocation state
   const [customSelectCount, setCustomSelectCount] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [resumesLoading, setResumesLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const actionLockRef = useRef(false);
 
-  // Search parameters matching target operator strings and submitted origins
   const [userSearchTerm, setUserSearchTerm] = useState("");
+  const [debouncedUserSearch, setDebouncedUserSearch] = useState("");
   const [resumeSearchTerm, setResumeSearchTerm] = useState("");
+  const [debouncedResumeSearch, setDebouncedResumeSearch] = useState("");
 
   const [userCurrentPage, setUserCurrentPage] = useState(1);
+  const [totalUserPages, setTotalUserPages] = useState(1);
   const [resumeCurrentPage, setResumeCurrentPage] = useState(1);
+  const [totalResumePages, setTotalResumePages] = useState(1);
+  const [availableCount, setAvailableCount] = useState(0);
 
-  // 1. Initial Identity Fetch
   useEffect(() => {
-    async function init() {
+    const timer = window.setTimeout(() => {
+      setDebouncedUserSearch(userSearchTerm);
+      setUserCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [userSearchTerm]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedResumeSearch(resumeSearchTerm);
+      setResumeCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [resumeSearchTerm]);
+
+  // 1. Server-paginated User Pool Fetch (fixed duplicate mount bug)
+  useEffect(() => {
+    let cancelled = false;
+    async function fetchUsersPage() {
       try {
-        const res = await getAllUsers();
-        if (res.success) setUsers(res.data);
-      } catch (err) {
-        toast.error("Failed to connect to authentication server pool.");
+        const res = await getUsersPaginated({
+          page: userCurrentPage,
+          limit: USER_PAGE_SIZE,
+          search: debouncedUserSearch,
+          sortBy: "joinDate",
+          sortDir: "desc",
+        });
+        if (!cancelled && res.success) {
+          setUsers(res.data);
+          setTotalUserPages(res.totalPages || 1);
+        }
+      } catch {
+        if (!cancelled) toast.error("Failed to connect to authentication server pool.");
       } finally {
-        loading && setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
-    init();
-  }, [loading]);
+    fetchUsersPage();
+    return () => { cancelled = true; };
+  }, [userCurrentPage, debouncedUserSearch]);
 
-  // 2. Fetch Data Pool on Target Select - Keeps cart cache alive!
-  // ── DIAGNOSTIC RESUME POOL STREAM SYNC ─────────────────────────
-  const handleUserSelect = async (user) => {
-    if (selectedUser?._id === user._id) return;
-    setSelectedUser(user);
-    setResumeCurrentPage(1);
-    setResumeSearchTerm("");
+  // 2. Server-paginated Reassignable Resume Pool Fetch
+  const loadResumesPage = useCallback(async (userId, page, search) => {
+    if (!userId) return;
     setResumesLoading(true);
-
     try {
-      const res = await getReassignableResumes(user._id);
+      const res = await getReassignableResumesPaginated({
+        targetUserId: userId,
+        page,
+        limit: RESUME_PAGE_SIZE,
+        search,
+      });
       if (res.success) {
-        // ⚡ DIAGNOSTIC CONSOLE LOG: Look at this output inside your Browser DevTools (F12)
-        console.log("🔥 [DTS DATA DEEP-DIVE] Incoming Resume Object Keys:", {
-          sampleRecord: res.data && res.data.length > 0 ? res.data[0] : "Empty Pool Array",
-          availableKeys: res.data && res.data.length > 0 ? Object.keys(res.data[0]) : []
-        });
-
         setResumes(res.data);
+        setTotalResumePages(res.totalPages || 1);
+        setAvailableCount(res.availableCount || 0);
       } else {
         toast.error("Failed to sync resume pool data streams.");
       }
-    } catch (err) {
-      console.error("❌ Diagnostic Communication Failure:", err);
+    } catch {
       toast.error("Error communicating with data cluster.");
     } finally {
       setResumesLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedUser?._id) return;
+    let cancelled = false;
+    getReassignableResumesPaginated({
+      targetUserId: selectedUser._id,
+      page: resumeCurrentPage,
+      limit: RESUME_PAGE_SIZE,
+      search: debouncedResumeSearch,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.success) {
+          setResumes(res.data);
+          setTotalResumePages(res.totalPages || 1);
+          setAvailableCount(res.availableCount || 0);
+        } else {
+          toast.error("Failed to sync resume pool data streams.");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) toast.error("Error communicating with data cluster.");
+      })
+      .finally(() => {
+        if (!cancelled) setResumesLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [selectedUser?._id, resumeCurrentPage, debouncedResumeSearch]);
+
+  const handleUserSelect = (user) => {
+    if (selectedUser?._id === user._id) return;
+    setSelectedUser(user);
+    setResumesLoading(true);
+    setResumeCurrentPage(1);
+    setResumeSearchTerm("");
+    setDebouncedResumeSearch("");
   };
-  // 3. User Filter Logic
-  const filteredUsers = useMemo(() => {
-    const term = userSearchTerm.toLowerCase().trim();
-    if (!term) return users;
-    return users.filter(u =>
-      u.name?.toLowerCase().includes(term) ||
-      u.email?.toLowerCase().includes(term)
-    );
-  }, [users, userSearchTerm]);
 
-  const totalUserPages = Math.max(1, Math.ceil(filteredUsers.length / USER_PAGE_SIZE));
-  const safeUserPage = Math.min(userCurrentPage, totalUserPages);
-
-  const paginatedUsers = useMemo(() => {
-    const start = (safeUserPage - 1) * USER_PAGE_SIZE;
-    return filteredUsers.slice(start, start + USER_PAGE_SIZE);
-  }, [filteredUsers, safeUserPage]);
-
-  // 4. 🔥 ADVANCED MULTI-SOURCE SEARCH ENGINE
-  // Matches file names OR the original operator who submitted the document structure
-  // ── 🔥 ADVANCED MULTI-SOURCE SEARCH ENGINE (UPDATED FOR POPULATED USERID) ──
-  // Matches file names OR the original operator's Name, Email, or Login ID
-  const filteredResumes = useMemo(() => {
-    const term = resumeSearchTerm.toLowerCase().trim();
-    if (!term) return resumes;
-
-    return resumes.filter(r => {
-      // 1. Match against the file's original system name string (e.g., '1123.pdf')
-      const fileNameMatch = r.resumeId?.originalName?.toLowerCase().includes(term);
-
-      // 2. Match against the original operator's profile fields who submitted it
-      const originalSubmitterMatch =
-        r.userId?.name?.toLowerCase().includes(term) ||
-        r.userId?.email?.toLowerCase().includes(term) ||
-        r.userId?.loginId?.toLowerCase().includes(term); // ✅ Allows searching by "DTS_" login ID string
-
-      return fileNameMatch || originalSubmitterMatch;
-    });
-  }, [resumes, resumeSearchTerm]);
-
-  const totalResumePages = Math.max(1, Math.ceil(filteredResumes.length / RESUME_PAGE_SIZE));
-  const safeResumePage = Math.min(resumeCurrentPage, totalResumePages);
-
-  const pageResumes = useMemo(() => {
-    const start = (safeResumePage - 1) * RESUME_PAGE_SIZE;
-    return filteredResumes.slice(start, start + RESUME_PAGE_SIZE);
-  }, [filteredResumes, safeResumePage]);
-
-  // Memory validation keys
-  const availableOnPage = pageResumes.filter(r => !r.isLocked);
-  const allAvailable = filteredResumes.filter(r => !r.isLocked);
+  const availableOnPage = useMemo(() => resumes.filter(r => !r.isLocked), [resumes]);
   const selectedIds = useMemo(() => new Set(selectedResumes.map(r => r._id)), [selectedResumes]);
 
   const pageSelectedCount = availableOnPage.filter(r => selectedIds.has(r._id)).length;
   const allPageSelected = availableOnPage.length > 0 && pageSelectedCount === availableOnPage.length;
 
-  // 5. Allocation Selection Logic
   const toggleResume = (resume) => {
     if (resume.isLocked) return;
     setSelectedResumes(prev =>
@@ -155,19 +172,22 @@ export default function AdminReassignPage() {
     }
   };
 
-  // Selects specific count from current array without overwriting other allocations
-  const handleCustomNumericSelect = (e) => {
+  const handleCustomNumericSelect = async (e) => {
     e.preventDefault();
     const count = parseInt(customSelectCount, 10);
-    if (isNaN(count) || count <= 0) {
+    if (!selectedUser?._id || isNaN(count) || count <= 0) {
       toast.error("Please provide a valid selection value.");
       return;
     }
 
-    // Capture items not yet inside the cart cache
-    const unselectedAvailable = allAvailable.filter(r => !selectedIds.has(r._id));
-    const targetSlice = unselectedAvailable.slice(0, count);
+    const res = await getTopAvailableReassignables({
+      targetUserId: selectedUser._id,
+      search: debouncedResumeSearch,
+      count,
+      excludeIds: Array.from(selectedIds),
+    });
 
+    const targetSlice = res?.success ? res.data : [];
     if (targetSlice.length === 0) {
       toast.error("No unallocated matching profiles available in this view.");
       return;
@@ -175,7 +195,7 @@ export default function AdminReassignPage() {
 
     setSelectedResumes(prev => [...prev, ...targetSlice]);
     toast.success(`Staged an extra ${targetSlice.length} resumes into allocation queue.`);
-    setCustomSelectCount(""); // Clear input field cleanly
+    setCustomSelectCount("");
   };
 
   const clearSelection = () => setSelectedResumes([]);
@@ -184,7 +204,7 @@ export default function AdminReassignPage() {
     const pages = [];
     const delta = 2;
     for (let i = 1; i <= totalResumePages; i++) {
-      if (i === 1 || i === totalResumePages || (i >= safeResumePage - delta && i <= safeResumePage + delta)) {
+      if (i === 1 || i === totalResumePages || (i >= resumeCurrentPage - delta && i <= resumeCurrentPage + delta)) {
         pages.push(i);
       } else if (pages[pages.length - 1] !== "...") {
         pages.push("...");
@@ -193,13 +213,13 @@ export default function AdminReassignPage() {
     return pages;
   };
 
-  // 6. Transmit Composite Payload Bundle
   const handleFinalReassign = async () => {
-    if (!selectedUser || selectedResumes.length === 0) return;
+    if (!selectedUser || selectedResumes.length === 0 || actionLockRef.current || actionLoading) return;
+    actionLockRef.current = true;
     setActionLoading(true);
     try {
       const normalised = selectedResumes.map(r => ({
-        ...r,
+        _id: r._id,
         resumeId: {
           _id: r.resumeId?._id ?? r.resumeId,
           originalName: r.resumeId?.originalName ?? "",
@@ -212,41 +232,37 @@ export default function AdminReassignPage() {
         toast.success(`Allocated ${selectedResumes.length} resumes across systems to ${selectedUser.name}`);
         setSelectedResumes([]);
         setResumeCurrentPage(1);
-        handleUserSelect(selectedUser);
+        loadResumesPage(selectedUser._id, 1, debouncedResumeSearch);
       } else {
         toast.error(res.error || "Execution pipeline rejected the payload.");
       }
-    } catch (err) {
+    } catch {
       toast.error("Critical system error during execution loop.");
     } finally {
+      actionLockRef.current = false;
       setActionLoading(false);
     }
   };
 
-  if (loading) return (
-    <div className="h-screen flex flex-col items-center justify-center bg-white gap-4 text-black">
-      <Loader2 className="animate-spin text-black" size={40} />
-      <span className={`${passero.className} text-[10px] uppercase tracking-[5px] text-zinc-400`}>Syncing Workforce Registry...</span>
-    </div>
-  );
+  if (loading) return <GlobalSkeleton type="grid" count={6} />;
 
   return (
-    <div className={`p-6 lg:p-10 min-h-screen bg-neutral-50 ${robotoSlab.className} text-black`}>
+    <div className={`p-4 sm:p-6 lg:p-10 min-h-screen bg-neutral-50 ${robotoSlab.className} text-black`}>
 
       {/* ── HEADER ACTIONS ── */}
-      <header className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 mb-8 border-b-2 border-black pb-6 bg-white shrink-0">
+      <header className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 mb-8 border-b-2 border-black pb-6 bg-white p-4 sm:p-6 rounded-xl shrink-0">
         <div className="space-y-1">
           <div className="flex items-center gap-2 mb-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-black animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-black" />
             <p className="text-[9px] font-mono uppercase tracking-widest text-zinc-400">Operations Node Console</p>
           </div>
-          <h1 className={`${passero.className} text-5xl uppercase italic tracking-tighter leading-none`}>
+          <h1 className={`${passero.className} text-3xl sm:text-5xl uppercase italic tracking-tighter leading-none`}>
             Smart <span className="opacity-20 italic">Re-assign</span> Panel
           </h1>
         </div>
 
         {selectedResumes.length > 0 && (
-          <div className="flex items-center gap-3 bg-white border border-zinc-200 p-2 rounded-2xl shadow-sm animate-in zoom-in duration-200">
+          <div className="flex flex-wrap items-center gap-3 bg-white border border-zinc-200 p-2 rounded-2xl shadow-sm w-full md:w-auto justify-end">
             <button
               onClick={clearSelection}
               className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest text-zinc-400 hover:text-black transition-all"
@@ -286,7 +302,7 @@ export default function AdminReassignPage() {
           </div>
 
           <div className="space-y-2">
-            {paginatedUsers.map((u) => (
+            {users.map((u) => (
               <button
                 key={u._id}
                 onClick={() => handleUserSelect(u)}
@@ -309,7 +325,7 @@ export default function AdminReassignPage() {
               </button>
             ))}
 
-            {filteredUsers.length === 0 && (
+            {users.length === 0 && (
               <div className="text-center py-8 bg-white border border-dashed border-zinc-200 rounded-xl text-[10px] font-black uppercase text-zinc-300 tracking-widest">
                 No Agents Matched
               </div>
@@ -320,17 +336,17 @@ export default function AdminReassignPage() {
             <div className="flex items-center justify-between bg-white border border-zinc-200 rounded-xl px-3 py-2 text-xs">
               <button
                 onClick={() => setUserCurrentPage(p => Math.max(p - 1, 1))}
-                disabled={safeUserPage === 1}
+                disabled={userCurrentPage === 1}
                 className="p-1 text-black hover:bg-zinc-50 disabled:opacity-20 rounded-md transition-all"
               >
                 <ChevronLeft size={16} />
               </button>
               <span className="font-mono text-[9px] font-black text-zinc-400 uppercase tracking-widest">
-                Pool Page {safeUserPage} / {totalUserPages}
+                Pool Page {userCurrentPage} / {totalUserPages}
               </span>
               <button
                 onClick={() => setUserCurrentPage(p => Math.min(p + 1, totalUserPages))}
-                disabled={safeUserPage === totalUserPages}
+                disabled={userCurrentPage === totalUserPages}
                 className="p-1 text-black hover:bg-zinc-50 disabled:opacity-20 rounded-md transition-all"
               >
                 <ChevronRight size={16} />
@@ -411,18 +427,18 @@ export default function AdminReassignPage() {
                 </div>
 
                 <div className="font-mono text-[9px] font-black text-zinc-400 uppercase tracking-widest sm:text-right">
-                  Staged Active Balance: <span className="text-black font-black">{selectedResumes.length} Cart Items</span> | Matching View: {allAvailable.length}
+                  Staged Active Balance: <span className="text-black font-black">{selectedResumes.length} Cart Items</span> | Matching View: {availableCount}
                 </div>
               </div>
 
               {/* Records Container Render Grid */}
-              {pageResumes.length === 0 ? (
+              {resumes.length === 0 ? (
                 <div className="h-40 flex items-center justify-center bg-white border border-dashed border-zinc-200 rounded-4xl text-[10px] font-black uppercase tracking-widest text-zinc-300">
                   No Document Segments Located
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {pageResumes.map((r) => {
+                  {resumes.map((r) => {
                     const isSelected = selectedIds.has(r._id);
                     return (
                       <div
@@ -476,7 +492,7 @@ export default function AdminReassignPage() {
                 <div className="flex items-center justify-between bg-white border border-zinc-200 rounded-xl px-5 py-3 shadow-sm">
                   <button
                     onClick={() => setResumeCurrentPage(p => Math.max(p - 1, 1))}
-                    disabled={safeResumePage === 1}
+                    disabled={resumeCurrentPage === 1}
                     className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border border-zinc-200 hover:border-black transition-all disabled:opacity-20"
                   >
                     <ChevronLeft size={14} /> Prev Page
@@ -491,7 +507,7 @@ export default function AdminReassignPage() {
                           key={p}
                           onClick={() => setResumeCurrentPage(p)}
                           className={`w-7 h-7 rounded-md text-[10px] font-mono font-black transition-all
-                            ${p === safeResumePage ? 'bg-black text-white' : 'text-zinc-400 hover:bg-zinc-100'}`}
+                            ${p === resumeCurrentPage ? 'bg-black text-white' : 'text-zinc-400 hover:bg-zinc-100'}`}
                         >
                           {p}
                         </button>
@@ -501,7 +517,7 @@ export default function AdminReassignPage() {
 
                   <button
                     onClick={() => setResumeCurrentPage(p => Math.min(p + 1, totalResumePages))}
-                    disabled={safeResumePage === totalResumePages}
+                    disabled={resumeCurrentPage === totalResumePages}
                     className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider border border-zinc-200 hover:border-black transition-all disabled:opacity-20"
                   >
                     Next Page <ChevronRight size={14} />

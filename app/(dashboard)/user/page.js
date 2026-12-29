@@ -1,21 +1,23 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import { useUserStore } from "@/store/useUserStore";
 import { passero, robotoSlab } from "@/lib/fonts";
 import Link from "next/link";
 import {
   UserCircle, BarChart3, HelpCircle,
-  IndianRupee, TrendingUp, SquareCheckBig, CheckCheck, ArrowUpRight, Clock
+  IndianRupee, TrendingUp, SquareCheckBig, CheckCheck, ArrowUpRight
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { autoAssignAndGetId } from "@/app/actions/userWork";
 import Logout from "@/components/Logout";
+import SubmissionTimer from "@/components/SubmissionTimer";
 
 export default function UserDashboard() {
-  const { user } = useUserStore();
+  const user = useUserStore((s) => s.user);
   const router = useRouter();
   const [isAssigning, setIsAssigning] = useState(false);
+  const assignLockRef = useRef(false);
 
   const userId = user?.id || user?._id;
   const endDate = user?.endDate;
@@ -48,56 +50,10 @@ export default function UserDashboard() {
     };
   }, [user]);
 
-  // Countdown timer processing states
-  const [timeLeft, setTimeLeft] = useState({ d: "00", h: "00", m: "00", s: "00" });
-  const [timeProgress, setTimeProgress] = useState(0);
-
-  useEffect(() => {
-    const rawStart = user?.startDate || user?.createdAt;
-    const rawEnd = user?.endDate;
-
-    if (!rawStart || !rawEnd) return;
-
-    const start = new Date(rawStart).getTime();
-    const end = new Date(rawEnd).getTime();
-
-    if (isNaN(start) || isNaN(end)) return;
-
-    const tick = () => {
-      const now = Date.now();
-      const total = end - start;
-      const remaining = end - now;
-
-      const elapsed = now - start;
-      const currentProgress = Math.min(Math.max((elapsed / total) * 100, 0), 100);
-      setTimeProgress(currentProgress);
-
-      if (remaining <= 0) {
-        setTimeLeft({ d: "00", h: "00", m: "00", s: "00" });
-        return;
-      }
-
-      const d = Math.floor(remaining / (1000 * 60 * 60 * 24));
-      const h = Math.floor((remaining % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-      const m = Math.floor((remaining % (1000 * 60 * 60)) / (1000 * 60));
-      const s = Math.floor((remaining % (1000 * 60)) / 1000);
-
-      setTimeLeft({
-        d: String(d).padStart(2, "0"),
-        h: String(h).padStart(2, "0"),
-        m: String(m).padStart(2, "0"),
-        s: String(s).padStart(2, "0"),
-      });
-    };
-
-    const timerId = setInterval(tick, 1000);
-    tick();
-
-    return () => clearInterval(timerId);
-  }, [user]);
-
   const handleQuickStart = async () => {
     if (!userId) return alert("Session expired, login again");
+    if (assignLockRef.current) return;
+    assignLockRef.current = true;
     setIsAssigning(true);
     try {
       const res = await autoAssignAndGetId(userId);
@@ -109,22 +65,23 @@ export default function UserDashboard() {
     } catch {
       alert("A system error occurred while verifying assignments.");
     } finally {
+      assignLockRef.current = false;
       setIsAssigning(false);
     }
   };
 
   return (
-    <div className={`min-h-screen pt-0 p-8 lg:p-8 lg:pt-0 ${robotoSlab.className}`}>
-      <div className="max-w-6xl mx-auto space-y-12">
-        <header className="h-20 flex items-center border-b-2 border-slate-300 justify-between sticky top-0 z-40 backdrop-blur-xl">
-          <div className="flex items-center gap-6">
+    <div className={`min-h-screen pt-0 p-4 sm:p-8 lg:p-8 lg:pt-0 ${robotoSlab.className}`}>
+      <div className="max-w-6xl mx-auto space-y-8 sm:space-y-12">
+        <header className="min-h-16 sm:h-20 py-3 sm:py-0 flex flex-wrap items-center border-b-2 border-slate-300 justify-between gap-3 sticky top-14 lg:top-0 z-30 bg-white/95">
+          <div className="flex items-center gap-4 sm:gap-6">
             <div className="flex items-center gap-3">
               <div className="text-left">
-                <p className={`${passero.className} text-[18px] font-bold text-violet-700 leading-none`}>
-                  User ID : <span className={` ${robotoSlab.className} text-[17px] font-bold text-black`}> {loginId || "N/A"}</span>
+                <p className={`${passero.className} text-sm sm:text-[18px] font-bold text-violet-700 leading-none`}>
+                  User ID : <span className={` ${robotoSlab.className} text-sm sm:text-[17px] font-bold text-black`}> {loginId || "N/A"}</span>
                 </p>
-                <p className={`${passero.className} text-[15px] font-bold text-violet-700 leading-none mt-1`}>
-                  Last Date : <span className={` ${robotoSlab.className} text-[13px] font-bold text-black`} > {endDate ? new Date(endDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : "N/A"}</span>
+                <p className={`${passero.className} text-xs sm:text-[15px] font-bold text-violet-700 leading-none mt-1`}>
+                  Last Date : <span className={` ${robotoSlab.className} text-xs sm:text-[13px] font-bold text-black`} > {endDate ? new Date(endDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : "N/A"}</span>
                 </p>
               </div>
             </div>
@@ -134,21 +91,21 @@ export default function UserDashboard() {
 
         {/* --- WELCOME HEADER --- */}
         <div className="space-y-1">
-          <p className="text-xs text-black/40 ml-2 mb-2 tracking-[0.3em] uppercase">Dashboard</p>
-          <h1 className="text-4xl font-light text-black">
+          <p className="text-xs text-black/40 ml-1 sm:ml-2 mb-2 tracking-[0.3em] uppercase">Dashboard</p>
+          <h1 className="text-3xl sm:text-4xl font-light text-black">
             Welcome back, <span className="font-bold">{user?.name || "User"}</span>
           </h1>
-          <p className="text-sm text-black/60 mt-2 ml-2 max-w-md">
+          <p className="text-sm text-black/60 mt-2 ml-1 sm:ml-2 max-w-md">
             Your workspace is Ready. Track your work, progress milestones, and earnings.
           </p>
         </div>
 
         {/* --- ACTION BUTTONS ROW --- */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
           <button
             onClick={handleQuickStart}
             disabled={isAssigning}
-            className="group relative flex cursor-pointer flex-col items-center justify-center p-6 h-20 shadow-2xl rounded-[2.5rem] transition-all bg-violet-600 text-white hover:bg-zinc-900 active:scale-95 shadow-slate-200 disabled:opacity-40"
+            className="group relative flex cursor-pointer flex-col items-center justify-center p-6 h-20 shadow-lg rounded-[2.5rem] transition-colors bg-violet-600 text-white hover:bg-zinc-900 active:scale-95 shadow-slate-200 disabled:opacity-40"
           >
             <div className="flex justify-between w-full items-center">
               <p className="text-md font-black uppercase tracking-tighter leading-none">
@@ -187,47 +144,10 @@ export default function UserDashboard() {
 
         <WorkJourneyGuide />
 
-        {/* Timer section  */}
-        <div className="bg-white border-2 border-slate-100 p-8 rounded-4xl shadow-sm space-y-8 mt-12">
-          <div className="flex items-center gap-4">
-            <div className="bg-orange-500 p-3 rounded-2xl text-white shadow-lg shadow-orange-100">
-              <Clock size={24} />
-            </div>
-            <div>
-              <h2 className="text-xl font-black text-black leading-none">Submission Timer</h2>
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">
-                Target: 300 - 700 Resumes
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {[
-              { label: "Days", val: timeLeft.d, color: "text-rose-600 bg-rose-50 border-rose-100" },
-              { label: "Hours", val: timeLeft.h, color: "text-slate-600 bg-slate-50 border-slate-100" },
-              { label: "Minutes", val: timeLeft.m, color: "text-slate-600 bg-slate-50 border-slate-100" },
-              { label: "Seconds", val: timeLeft.s, color: "text-slate-600 bg-slate-50 border-slate-100" },
-            ].map((box, i) => (
-              <div key={i} className={`${box.color} py-6 rounded-3xl flex flex-col items-center border-2 transition-all`}>
-                <span className={`${passero.className} text-5xl font-black`}>{box.val}</span>
-                <span className="text-[10px] font-black uppercase opacity-60 tracking-widest">{box.label}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex justify-between items-end px-1">
-              <span className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em]">Time Progress</span>
-              <span className="text-[11px] font-black text-black">{Math.round(timeProgress)}%</span>
-            </div>
-            <div className="h-4 w-full bg-slate-100 rounded-4xl overflow-hidden border border-slate-50">
-              <div
-                className="h-full bg-orange-500 transition-all duration-1000 ease-linear shadow-[0_0_15px_rgba(249,115,22,0.3)]"
-                style={{ width: `${timeProgress}%` }}
-              />
-            </div>
-          </div>
-        </div>
+        <SubmissionTimer
+          startDate={user?.startDate || user?.createdAt}
+          endDate={user?.endDate}
+        />
 
       </div>
     </div>
@@ -241,9 +161,9 @@ function QuickAction({ href, label, icon, isBlack = false }) {
   const whiteStyle = "bg-white text-black hover:bg-black hover:text-white shadow-sm";
 
   return (
-    <Link href={href} className={`flex items-center justify-between p-6 rounded-[2rem] transition-all duration-500 group ${isBlack ? blackStyle : whiteStyle}`}>
+    <Link href={href} className={`flex items-center justify-between p-6 rounded-[2rem] transition-colors duration-200 group ${isBlack ? blackStyle : whiteStyle}`}>
       <span className="text-sm font-bold uppercase tracking-widest">{label}</span>
-      <div className={`p-2 rounded-xl transition-colors duration-500 ${isBlack ? 'bg-white/10 group-hover:bg-black/5' : 'bg-black/5 group-hover:bg-white/10'}`}>
+      <div className={`p-2 rounded-xl transition-colors duration-200 ${isBlack ? 'bg-white/10 group-hover:bg-black/5' : 'bg-black/5 group-hover:bg-white/10'}`}>
         {icon}
       </div>
     </Link>
@@ -259,16 +179,15 @@ function StatCard({ label, value, subLabel, icon, variant = "violet" }) {
   };
 
   return (
-    <div className={`${themes[variant]} p-8 rounded-lg text-white shadow-xl flex flex-col h-40 relative overflow-hidden`}>
+    <div className={`${themes[variant]} p-6 sm:p-8 rounded-lg text-white shadow-md flex flex-col h-40 relative overflow-hidden`}>
       <div className="flex justify-between items-start relative z-10">
         <span className="text-[10px] font-black uppercase tracking-widest opacity-80 leading-tight max-w-[130px]">{label}</span>
-        <div className="bg-white/20 p-3 rounded-2xl backdrop-blur-md border border-white/10">{icon}</div>
+        <div className="bg-white/20 p-3 rounded-2xl border border-white/10">{icon}</div>
       </div>
       <div className="mt-auto relative z-10">
-        <h4 className={`${robotoSlab.className} text-4xl font-black leading-none tracking-tighter`}>{value}</h4>
+        <h4 className={`${robotoSlab.className} text-3xl sm:text-4xl font-black leading-none tracking-tighter`}>{value}</h4>
         <p className="text-[9px] uppercase tracking-[0.2em] opacity-60 mt-2 font-bold">{subLabel}</p>
       </div>
-      <div className="absolute -right-4 -bottom-4 w-32 h-32 bg-white/5 rounded-full blur-3xl" />
     </div>
   );
 }
@@ -288,7 +207,7 @@ function MilestoneCircle({ total, target, label, variant = "violet" }) {
   const theme = themes[variant];
 
   return (
-    <div className="bg-white border-2 border-slate-200 shadow-2xl p-8 rounded-[3rem] flex flex-col items-center justify-center text-center relative overflow-hidden">
+    <div className="bg-white border-2 border-slate-200 shadow-md p-6 sm:p-8 rounded-[3rem] flex flex-col items-center justify-center text-center relative overflow-hidden">
       <div className="relative flex items-center justify-center mb-6">
         <svg className="w-40 h-40 transform -rotate-90">
           <circle cx="80" cy="80" r={radius} stroke="currentColor" strokeWidth="10" fill="transparent" className="text-slate-100" />

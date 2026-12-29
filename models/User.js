@@ -39,9 +39,7 @@ const UserSchema = new mongoose.Schema({
   isActive: { type: Boolean, default: true }
 }, { timestamps: true });
 
-// ✅ FORCE DELETION OF OLD CACHED MODEL COMPILATIONS
-if (mongoose.models.User) {
-    delete mongoose.models.User;
-}
+UserSchema.index({ role: 1, createdAt: -1 });
+UserSchema.index({ role: 1, isActive: 1 });
 
-export default mongoose.model("User", UserSchema);
+export default mongoose.models.User || mongoose.model("User", UserSchema);

@@ -27,8 +27,7 @@
   flex-direction: column;
   align-items: center;
   padding: 40px;
-  background: rgba(255, 255, 255, 0.4);
-  backdrop-filter: blur(10px);
+  background: rgba(255, 255, 255, 0.92);
   border-radius: 32px;
   border: 1px solid rgba(124, 58, 237, 0.1);
 }
@@ -55,7 +54,9 @@
 .progressBar {
   height: 100%;
   background: linear-gradient(90deg, #7c3aed, #a78bfa);
-  width: 0%;
+  width: 100%;
+  transform: scaleX(0);
+  transform-origin: left;
   border-radius: 10px;
   animation: fillBar 4s cubic-bezier(0.65, 0, 0.35, 1) forwards;
 }
@@ -80,5 +81,5 @@
   text-align: center;
 }
 
-@keyframes fillBar { to { width: 100%; } }
+@keyframes fillBar { to { transform: scaleX(1); } }
 @keyframes scrollStatus { to { transform: translateY(-96px); } }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -25,11 +25,13 @@ export default function LoginForm() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const submitLockRef = useRef(false);
 
   const message = searchParams.get("message");
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (submitLockRef.current || loading) return;
     setError("");
 
     if (!loginId.trim() || !password) {
@@ -37,6 +39,7 @@ export default function LoginForm() {
       return;
     }
 
+    submitLockRef.current = true;
     setLoading(true);
 
     try {
@@ -58,6 +61,7 @@ export default function LoginForm() {
         "Unable to connect. Please check your connection and try again."
       );
     } finally {
+      submitLockRef.current = false;
       setLoading(false);
     }
   }
@@ -216,12 +220,9 @@ export default function LoginForm() {
             }}
           />
 
-          {/* Decorative glow */}
-          <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-blue-400/20 blur-3xl" />
-
           {/* Desktop logo */}
           <div className="relative z-10 hidden items-center gap-3 sm:flex">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-sm font-bold text-white backdrop-blur-md">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-sm font-bold text-white">
               CB
             </div>
 
@@ -250,7 +251,7 @@ export default function LoginForm() {
 
             {/* Feature cards */}
             <div className="mt-5 grid grid-cols-2 gap-2 sm:mt-7 sm:gap-3">
-              <div className="rounded-xl border border-white/15 bg-white/10 p-3 backdrop-blur-md sm:p-4">
+              <div className="rounded-xl border border-white/15 bg-white/10 p-3 sm:p-4">
                 <div className="mb-3 flex h-8 w-8 items-center justify-center rounded-lg bg-white/15">
                   <FileText size={17} />
                 </div>
@@ -261,7 +262,7 @@ export default function LoginForm() {
                 </p>
               </div>
 
-              <div className="rounded-xl border border-white/15 bg-white/10 p-3 backdrop-blur-md sm:p-4">
+              <div className="rounded-xl border border-white/15 bg-white/10 p-3 sm:p-4">
                 <div className="mb-3 flex h-8 w-8 items-center justify-center rounded-lg bg-white/15">
                   <Database size={17} />
                 </div>

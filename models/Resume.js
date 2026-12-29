@@ -53,4 +53,8 @@ const ResumeSchema = new mongoose.Schema({
   }
 }, { timestamps: true });
 
+ResumeSchema.index({ createdAt: -1 });
+ResumeSchema.index({ isAvailable: 1, _id: 1 });
+ResumeSchema.index({ originalName: 1 });
+
 export default mongoose.models.Resume || mongoose.model("Resume", ResumeSchema);

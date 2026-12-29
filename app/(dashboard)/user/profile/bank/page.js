@@ -1,17 +1,19 @@
 "use client";
 
-import { useState, useEffect, useTransition } from "react";
+import { useState, useEffect, useTransition, useRef } from "react";
 import Link from "next/link";
 import { useUserStore } from "@/store/useUserStore";
 import { getKycRecord, submitBankDetails } from "@/app/actions/kyc";
-import { ArrowLeft, Lock, Loader2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Lock, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import GlobalSkeleton from "@/components/GlobalSkeleton";
 
 export default function BankDetailsPage() {
-  const { user } = useUserStore();
+  const user = useUserStore((s) => s.user);
   const [isPending, startTransition] = useTransition();
   const [kycRecord, setKycRecord] = useState(null);
   const [isMounted, setIsMounted] = useState(false);
+  const submitLockRef = useRef(false);
 
   useEffect(() => {
     async function loadData() {
@@ -26,6 +28,8 @@ export default function BankDetailsPage() {
 
   const handleBankSubmit = async (e) => {
     e.preventDefault();
+    if (submitLockRef.current || isPending || isLocked) return;
+    submitLockRef.current = true;
     const formData = new FormData(e.currentTarget);
     
     // CRITICAL: Mapping frontend 'name' attributes to the 7 backend schema keys
@@ -40,30 +44,35 @@ export default function BankDetailsPage() {
     };
 
     startTransition(async () => {
-      const res = await submitBankDetails(user?.id, payload);
-      if (res.success) {
-        toast.success("Full settlement profile synchronized.");
-        window.location.reload(); 
-      } else {
-        toast.error(res.error || "Sync failed.");
+      try {
+        const res = await submitBankDetails(user?.id, payload);
+        if (res.success) {
+          toast.success("Full settlement profile synchronized.");
+          const updated = await getKycRecord(user?.id);
+          if (updated.success) setKycRecord(updated.data);
+        } else {
+          toast.error(res.error || "Sync failed.");
+        }
+      } finally {
+        submitLockRef.current = false;
       }
     });
   };
 
-  if (!isMounted) return null;
+  if (!isMounted) return <GlobalSkeleton type="table" count={5} />;
 
   const isLocked = kycRecord?.bankDetails?.status === "pending";
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6 md:p-12 font-sans text-slate-900 text-left">
-      <div className="max-w-6xl mx-auto flex justify-between items-center mb-10">
-        <h1 className="text-3xl font-bold tracking-tight text-slate-800">Add Bank Details</h1>
+    <div className="min-h-screen bg-slate-50 p-4 sm:p-6 md:p-12 font-sans text-slate-900 text-left">
+      <div className="max-w-6xl mx-auto flex flex-wrap justify-between items-center gap-3 mb-8 sm:mb-10">
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-800">Add Bank Details</h1>
         <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">
           Dashboard / <span className="text-violet-600">Settlement</span>
         </div>
       </div>
 
-      <div className="max-w-6xl mx-auto bg-white rounded-[2.5rem] border border-slate-200 shadow-sm p-10 md:p-12">
+      <div className="max-w-6xl mx-auto bg-white rounded-3xl sm:rounded-[2.5rem] border border-slate-200 shadow-sm p-6 sm:p-10 md:p-12">
         <div className="flex justify-between items-start mb-12">
           <div className="text-left">
             <h2 className="text-xl font-bold text-slate-800">Payout Credentials</h2>

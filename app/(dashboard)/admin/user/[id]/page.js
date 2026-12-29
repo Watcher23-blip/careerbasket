@@ -1,10 +1,16 @@
 import connectDB from "@/lib/db";
+import { getServerSession } from "@/lib/auth";
+import { redirect } from "next/navigation";
 import User from "@/models/User";
 import { passero } from "@/lib/fonts";
 import { ArrowLeft, CheckCircle, Clock, BarChart3, Calendar, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 
 export default async function UserDetailPage({ params }) {
+  const session = await getServerSession();
+  if (!session) redirect("/login");
+  if (session.role !== "admin") redirect("/user");
+
   await connectDB();
   
   // Next.js 15+ requires awaiting params
@@ -27,14 +33,14 @@ export default async function UserDetailPage({ params }) {
   const { stats } = user;
 
   return (
-    <div className="p-8 bg-gray-100 min-h-screen font-sans text-left">
+    <div className="p-4 sm:p-8 bg-gray-100 min-h-screen font-sans text-left">
       {/* Navigation Header */}
-      <div className="max-w-7xl mx-auto mb-10 flex items-center justify-between">
+      <div className="max-w-7xl mx-auto mb-8 sm:mb-10 flex flex-wrap items-center justify-between gap-4">
         <Link href="/admin/dashboard" className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-violet-600 transition-colors">
           <ArrowLeft size={14} /> Back to Administration
         </Link>
         
-        <div className="flex gap-4">
+        <div className="flex flex-wrap gap-3 sm:gap-4">
           <button className="bg-white border-2 border-slate-200 text-slate-900 px-8 py-3 rounded-2xl text-[9px] font-black uppercase tracking-[2px] hover:bg-slate-50 transition-all shadow-sm">
             Reset Password
           </button>
@@ -86,8 +92,7 @@ export default async function UserDetailPage({ params }) {
         <div className="col-span-12 lg:col-span-8 space-y-8">
           
           {/* Performance Terminal */}
-          <section className="bg-slate-900 p-10 rounded-[3.5rem] text-white shadow-2xl relative overflow-hidden">
-            <div className="absolute -right-20 -top-20 w-64 h-64 bg-violet-500/10 rounded-full blur-3xl"></div>
+          <section className="bg-slate-900 p-6 sm:p-10 rounded-[2.5rem] sm:rounded-[3.5rem] text-white shadow-xl relative overflow-hidden">
             
             <div className="flex items-center justify-between mb-10">
               <h3 className={`${passero.className} text-xs tracking-[5px] uppercase text-violet-400 opacity-80`}>Node Performance Analytics</h3>
@@ -150,7 +155,7 @@ function TimelineItem({ label, date }) {
 
 function StatBox({ label, value, color = "text-white" }) {
   return (
-    <div className="bg-white/5 p-8 rounded-[2rem] border border-white/10 text-center backdrop-blur-sm">
+    <div className="bg-white/5 p-6 sm:p-8 rounded-[2rem] border border-white/10 text-center">
       <p className="text-[8px] uppercase font-black tracking-[3px] text-slate-500 mb-3">{label}</p>
       <p className={`text-3xl font-bold tracking-tighter ${color}`}>{value ?? 0}</p>
     </div>

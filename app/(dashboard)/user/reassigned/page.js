@@ -1,74 +1,69 @@
 "use client";
 import dynamic from 'next/dynamic';
 import { useState, useEffect } from "react";
-import { getReassignedResumes, getInProgressResumes } from "@/app/actions/userWork";
+import { getUserSavedResumes } from "@/app/actions/userWork";
 import { useUserStore } from "@/store/useUserStore";
 import {
-  Zap, ArrowRight, Loader2,
-  Search, LayoutGrid, CheckCircle2, Info, FileText, CloudSync, Edit3
+  Loader2, Search, LayoutGrid, CheckCircle2, FileText, CloudSync, Edit3
 } from "lucide-react";
 import Link from "next/link";
 import { passero } from "@/lib/fonts";
+import GlobalSkeleton from "@/components/GlobalSkeleton";
 function UserReassignedContent() {
   const userId = useUserStore((state) => state.user?.id);
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
 
-  // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
     if (!userId) {
-      const timer = setTimeout(() => { setLoading(false); }, 0);
-      return () => clearTimeout(timer);
+      const timer = window.setTimeout(() => setLoading(false), 0);
+      return () => window.clearTimeout(timer);
     }
-    let isMounted = true;
-    async function fetchData() {
-      try {
-        const [reassignedRes, inProgressRes] = await Promise.all([
-          getReassignedResumes(userId),
-          getInProgressResumes(userId),
-        ]);
-        if (!isMounted) return;
-        const combined = [
-          ...(reassignedRes?.success ? reassignedRes.data : []),
-          ...(inProgressRes?.success ? inProgressRes.data : []),
-        ];
-        setData(combined);
-      } catch (err) {
-        console.error("Fetch Error:", err);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    }
-    fetchData();
-    return () => { isMounted = false; };
-  }, [userId]);
+    let cancelled = false;
+    getUserSavedResumes(userId, {
+      page: currentPage,
+      limit: itemsPerPage,
+      search: debouncedSearch,
+    })
+      .then((res) => {
+        if (!cancelled && res.success) {
+          setData(res.data);
+          setTotalCount(res.totalCount || 0);
+          setTotalPages(res.totalPages || 1);
+        }
+      })
+      .catch((err) => console.error("Fetch Error:", err))
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [userId, currentPage, debouncedSearch]);
 
-  const filtered = data.filter(item =>
-    item.resumeId?.originalName?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const indexOfFirstItem = (currentPage - 1) * itemsPerPage;
+  const indexOfLastItem = indexOfFirstItem + itemsPerPage;
 
-  // Pagination Logic
-  const totalPages = Math.ceil(filtered.length / itemsPerPage);
-  const indexOfLastItem = currentPage * itemsPerPage;
-  const indexOfFirstItem = indexOfLastItem - itemsPerPage;
-  const currentItems = filtered.slice(indexOfFirstItem, indexOfLastItem);
-
-  if (loading) return (
-    <div className="h-screen flex flex-col items-center justify-center gap-4">
-      <Loader2 className="animate-spin text-violet-600" size={40} />
-      <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Syncing Workspace...</p>
-    </div>
-  );
+  if (loading && data.length === 0) return <GlobalSkeleton type="table" count={6} />;
 
   return (
-    <div className="p-8 md:p-12  mx-auto min-h-screen font-sans">
+    <div className="p-4 sm:p-8 md:p-12 mx-auto min-h-screen font-sans">
 
       {/* ── HEADER ── */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-end  mb-16 px-2">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-end mb-10 sm:mb-16 px-2">
         {/* --- LEFT SIDE: TITLE & BRANDING --- */}
         <div className="space-y-6">
           <div className="flex items-center ">
@@ -84,7 +79,7 @@ function UserReassignedContent() {
           </div>
 
           <div className="space-y-2">
-            <h1 className={`${passero.className} text-6xl uppercase italic text-slate-900 leading-none tracking-tighter`}>
+            <h1 className={`${passero.className} text-3xl sm:text-5xl lg:text-6xl uppercase italic text-slate-900 leading-none tracking-tighter`}>
               Saved <span className="text-violet-600 drop-shadow-sm">Resumes</span>
             </h1>
             <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.4em] flex items-center gap-3">
@@ -115,7 +110,7 @@ function UserReassignedContent() {
           <div className="flex items-center gap-1">
             <div className="text-right">
               
-              <p className={`${passero.className} text-2xl text-violet-600 leading-none`}>{filtered.length}</p>
+              <p className={`${passero.className} text-2xl text-violet-600 leading-none`}>{totalCount}</p>
             </div>
             <div className="p-3  text-violet-600 rounded-xl">
               <CloudSync size={20} />
@@ -124,7 +119,7 @@ function UserReassignedContent() {
         </div>
 
         {/* ── TABLE / GRID ── */}
-        {filtered.length === 0 ? (
+        {data.length === 0 ? (
           <div className="bg-slate-50 border-2 border-dashed border-slate-200  py-32 text-center">
             <LayoutGrid className="mx-auto text-slate-200 mb-6" size={48} />
             <h3 className="text-slate-900 font-black uppercase text-lg  ">No Saved Progress</h3>
@@ -132,7 +127,7 @@ function UserReassignedContent() {
           </div>
         ) : (
           <div className="space-y-6">
-            <div className="bg-white border-2 border-slate-100  shadow-sm overflow-hidden">
+            <div className="bg-white border-2 border-slate-100 shadow-sm overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50/50 border-b-2 border-slate-100">
@@ -143,7 +138,7 @@ function UserReassignedContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y-2 divide-slate-50">
-                  {currentItems.map((item, index) => (
+                  {data.map((item, index) => (
                     <tr key={item._id} className="hover:bg-violet-50/30 transition-all group">
                       <td className="px-8 py-6">
                         <span className={`${passero.className} text-xl text-slate-700 group-hover:text-violet-600 transition-colors`}>
@@ -189,7 +184,7 @@ function UserReassignedContent() {
             {totalPages > 1 && (
               <div className="flex items-center justify-between px-4">
                 <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                  Displaying <span className="text-black">{indexOfFirstItem + 1}-{Math.min(indexOfLastItem, filtered.length)}</span> of {filtered.length}
+                  Displaying <span className="text-black">{indexOfFirstItem + 1}-{Math.min(indexOfLastItem, totalCount)}</span> of {totalCount}
                 </p>
                 <div className="flex items-center gap-2">
                   {[...Array(totalPages)].map((_, i) => (

@@ -3,11 +3,12 @@
 import React, { useState, useEffect } from "react";
 import dynamic from 'next/dynamic';
 import { useParams } from "next/navigation";
-import { getAdminReports } from "@/app/actions/admin"; // Updated to comprehensive lookup function
-import { ubuntu, passero, robotoSlab } from "@/lib/fonts";
+import { getAdminReportById } from "@/app/actions/admin";
+import { ubuntu, robotoSlab } from "@/lib/fonts";
+import GlobalSkeleton from "@/components/GlobalSkeleton";
 import { 
   ArrowLeft, FileText, Database, Loader2, 
-  ShieldAlert, User, Mail, ShieldCheck, MapPin, GraduationCap, Briefcase
+  ShieldAlert, User, MapPin, GraduationCap, Briefcase
 } from "lucide-react";
 import Link from "next/link";
 
@@ -28,16 +29,15 @@ export default function ReviewSavedDetailPage() {
   const { id } = useParams();
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [mobileTab, setMobileTab] = useState("pdf");
 
   useEffect(() => {
     let cancelled = false;
     async function loadData() {
       try {
-        // ✅ FIXED: Encompasses all structural state enums so data fields never drop records
-        const res = await getAdminReports(["submitted", "approved", "rejected", "saved", "in-progress", "re-assigned", "review"]);
-        if (!cancelled && res.success) {
-          const currentItem = res.data.find(item => item._id === id);
-          if (currentItem) setDetail(currentItem);
+        const res = await getAdminReportById(id);
+        if (!cancelled && res.success && res.data) {
+          setDetail(res.data);
         }
       } catch (err) {
         console.error("Detail Fetch Error:", err);
@@ -49,12 +49,7 @@ export default function ReviewSavedDetailPage() {
     return () => { cancelled = true; };
   }, [id]);
 
-  if (loading) return (
-    <div className="h-screen flex flex-col items-center justify-center bg-white text-black">
-      <Loader2 className="animate-spin text-black mb-3" size={32} />
-      <span className={`${passero.className} text-sm uppercase tracking-[0.3em] text-zinc-400`}>Accessing Data Stream...</span>
-    </div>
-  );
+  if (loading) return <GlobalSkeleton type="table" count={6} />;
 
   if (!detail) return (
     <div className="h-screen flex flex-col items-center justify-center text-center p-10 bg-white">
@@ -71,10 +66,10 @@ export default function ReviewSavedDetailPage() {
   const pdfUrl = detail.resumeId?.fileUrl;
 
   return (
-    <div className={`${ubuntu.className} h-screen flex flex-col overflow-hidden text-black bg-white`}>
+    <div className={`${ubuntu.className} h-[calc(100dvh-3.5rem)] lg:h-screen flex flex-col overflow-hidden text-black bg-white`}>
       
       {/* ── HEADER LAYOUT BLOCK ── */}
-      <header className="h-20 bg-white border-b border-zinc-200 px-6 flex items-center justify-between shrink-0 z-50">
+      <header className="min-h-16 lg:h-20 bg-white border-b border-zinc-200 px-4 sm:px-6 py-3 lg:py-0 flex flex-wrap items-center justify-between gap-3 shrink-0 z-30">
         <div className="flex items-center gap-4">
           <Link href="/admin/savedresume" className="w-9 h-9 border border-zinc-200 rounded-xl flex items-center justify-center text-zinc-500 hover:text-black hover:border-black transition-all">
             <ArrowLeft size={16} />
@@ -106,10 +101,32 @@ export default function ReviewSavedDetailPage() {
         </div>
       </header>
 
-      <main className="flex flex-1 overflow-hidden p-4 gap-4 bg-zinc-50/50">
+      {/* Mobile / Tablet Switcher Tabs */}
+      <div className="lg:hidden shrink-0 grid grid-cols-2 border-b border-zinc-200 bg-zinc-50 p-1.5 gap-1.5">
+        <button
+          type="button"
+          onClick={() => setMobileTab("pdf")}
+          className={`py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer ${
+            mobileTab === "pdf" ? "bg-black text-white" : "text-zinc-600 hover:bg-white"
+          }`}
+        >
+          Document PDF
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab("form")}
+          className={`py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer ${
+            mobileTab === "form" ? "bg-black text-white" : "text-zinc-600 hover:bg-white"
+          }`}
+        >
+          Extracted Data
+        </button>
+      </div>
+
+      <main className="flex flex-1 min-h-0 overflow-hidden p-2 sm:p-4 gap-4 bg-zinc-50/50">
         
         {/* LEFT CANVAS PANEL: EMBEDDED PDF WORKSPACE ENGINE */}
-        <section className="w-[50%] h-full bg-white border border-zinc-200 rounded-2xl relative overflow-hidden shadow-xs">
+        <section className={`${mobileTab === "pdf" ? "block" : "hidden"} lg:block w-full lg:w-[50%] h-full bg-white border border-zinc-200 rounded-2xl relative overflow-hidden shadow-xs`}>
           {pdfUrl ? (
             <PdfViewer fileUrl={pdfUrl} />
           ) : (
@@ -121,7 +138,7 @@ export default function ReviewSavedDetailPage() {
         </section>
 
         {/* RIGHT DATA FIELD MATRIX PANEL */}
-        <section className="w-[50%] bg-white border border-zinc-200 p-8 lg:p-10 rounded-2xl shadow-xs overflow-y-auto no-scrollbar relative">
+        <section className={`${mobileTab === "form" ? "block" : "hidden"} lg:block w-full lg:w-[50%] bg-white border border-zinc-200 p-4 sm:p-8 lg:p-10 rounded-2xl shadow-xs overflow-y-auto no-scrollbar relative`}>
           <div className="max-w-xl mx-auto space-y-10 pb-20">
             
             <div className="flex items-center gap-2.5 border-b border-zinc-100 pb-4 shrink-0">
@@ -137,7 +154,7 @@ export default function ReviewSavedDetailPage() {
                 <User size={14} className="text-zinc-400" />
                 <span className="text-[9px] font-black uppercase tracking-widest text-zinc-400">Personal Identity Bounds</span>
               </div>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
                 <DataField label="First Name" value={formData.firstName} />
                 <DataField label="Middle Name" value={formData.middleName} />
                 <DataField label="Last Name" value={formData.lastName} />
@@ -158,7 +175,7 @@ export default function ReviewSavedDetailPage() {
                 <span className="text-[9px] font-black uppercase tracking-widest text-zinc-400">Communication parameters</span>
               </div>
               <DataField label="Mailing Address Line" value={formData.address} full />
-              <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
                 <DataField label="Nearby Landmark" value={formData.landmark} />
                 <DataField label="City / Core" value={formData.city} />
                 <DataField label="State / Region" value={formData.state} />
@@ -177,7 +194,7 @@ export default function ReviewSavedDetailPage() {
               
               <div className="p-4 bg-zinc-50 border border-zinc-200 rounded-xl space-y-3">
                 <span className="text-[8px] font-mono font-black uppercase tracking-widest text-zinc-400 block">SSC Profile Metrics</span>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <DataField label="SSC % / Marks" value={formData.sscResult} />
                   <DataField label="Academic Board" value={formData.sscBoard} />
                   <DataField label="Passing Year" value={formData.sscYear} />
@@ -186,7 +203,7 @@ export default function ReviewSavedDetailPage() {
 
               <div className="p-4 bg-zinc-50 border border-zinc-200 rounded-xl space-y-3">
                 <span className="text-[8px] font-mono font-black uppercase tracking-widest text-zinc-400 block">HSC Profile Metrics</span>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <DataField label="HSC % / Marks" value={formData.hscResult} />
                   <DataField label="Academic Board" value={formData.hscBoard} />
                   <DataField label="Passing Year" value={formData.hscYear} />
@@ -195,7 +212,7 @@ export default function ReviewSavedDetailPage() {
 
               <div className="p-4 bg-zinc-50 border border-zinc-200 rounded-xl space-y-3">
                 <span className="text-[8px] font-mono font-black uppercase tracking-widest text-zinc-400 block">Undergraduate Education</span>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <DataField label="Degree Specification" value={formData.gradDegree} />
                   <DataField label="Final Score / CGPA" value={formData.gradResult} />
                   <DataField label="University Body" value={formData.gradUniversity} />
@@ -205,7 +222,7 @@ export default function ReviewSavedDetailPage() {
 
               <div className="p-4 bg-zinc-50 border border-zinc-200 rounded-xl space-y-3">
                 <span className="text-[8px] font-mono font-black uppercase tracking-widest text-zinc-400 block">Post-Graduate Registry</span>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <DataField label="PG Degree" value={formData.pgDegree} />
                   <DataField label="PG Cumulative Score" value={formData.pgResult} />
                   <DataField label="Completion Year" value={formData.pgYear} />
@@ -220,7 +237,7 @@ export default function ReviewSavedDetailPage() {
                 <Briefcase size={14} className="text-zinc-400" />
                 <span className="text-[9px] font-black uppercase tracking-widest text-zinc-400">Professional Tenure Log</span>
               </div>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
                 <DataField label="Experience (Months)" value={formData.expMonths} />
                 <DataField label="Experience (Years)" value={formData.expYears} />
                 <DataField label="Total Calculated Months" value={formData.totalMonths} />

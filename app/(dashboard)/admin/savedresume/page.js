@@ -1,16 +1,19 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
-import { getAdminSavedResumes, bulkUpdateResumeStatus } from "@/app/actions/admin";
-import { passero, ubuntu, robotoSlab } from "@/lib/fonts";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
-  Loader2, Search, FileText, CheckCircle,
-  XCircle, ExternalLink, RefreshCcw,
+  getAdminSavedResumesPaginated,
+  exportAdminReportsData,
+  bulkUpdateResumeStatus,
+} from "@/app/actions/admin";
+import { passero, ubuntu, robotoSlab } from "@/lib/fonts";
+import GlobalSkeleton from "@/components/GlobalSkeleton";
+import {
+  Loader2, Search, FileText, ExternalLink, RefreshCcw,
   Download, ChevronLeft, ChevronRight, CheckSquare, Square
 } from "lucide-react";
 import Link from "next/link";
 
-// Custom helper function to handle 3-way clean CSV creation and execution download
 const executeCsvDownload = (dataset, reportTitle) => {
   if (!dataset || dataset.length === 0) {
     alert("No records found to generate CSV export payload.");
@@ -35,6 +38,7 @@ const executeCsvDownload = (dataset, reportTitle) => {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 };
 
 export default function GlobalAuditPage() {
@@ -42,139 +46,147 @@ export default function GlobalAuditPage() {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState([]);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [userFilter, setUserFilter] = useState("all");
   const [sortBy, setSortBy] = useState("newest");
+  const [uniqueUsersList, setUniqueUsersList] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
 
-  // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
   const rowsPerPage = 25;
+  const actionLockRef = useRef(false);
 
-  const fetchData = useCallback(async (showLoader = false) => {
-    if (showLoader) setLoading(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search);
+      setCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const fetchData = useCallback(async () => {
     try {
-      const res = await getAdminSavedResumes();
-      if (res.success) setItems(res.data);
+      const res = await getAdminSavedResumesPaginated({
+        page: currentPage,
+        limit: rowsPerPage,
+        status: statusFilter,
+        userId: userFilter,
+        search: debouncedSearch,
+        sortBy,
+      });
+      if (res.success) {
+        setItems(res.data);
+        setTotalPages(res.totalPages || 1);
+        setTotalCount(res.totalCount || 0);
+        if (res.usersList) setUniqueUsersList(res.usersList);
+      }
     } catch (err) {
       console.error("Fetch Error:", err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [currentPage, statusFilter, userFilter, debouncedSearch, sortBy]);
 
   useEffect(() => {
-    fetchData(true);
-  }, [fetchData]);
+    let cancelled = false;
+    getAdminSavedResumesPaginated({
+      page: currentPage,
+      limit: rowsPerPage,
+      status: statusFilter,
+      userId: userFilter,
+      search: debouncedSearch,
+      sortBy,
+    })
+      .then((res) => {
+        if (!cancelled && res.success) {
+          setItems(res.data);
+          setTotalPages(res.totalPages || 1);
+          setTotalCount(res.totalCount || 0);
+          if (res.usersList) setUniqueUsersList(res.usersList);
+        }
+      })
+      .catch((err) => console.error("Fetch Error:", err))
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [currentPage, statusFilter, userFilter, debouncedSearch, sortBy]);
 
-  // Compile unique agents from datasets dynamically
-  const uniqueUsersList = useMemo(() => {
-    const userMap = new Map();
-    items.forEach(item => {
-      if (item.userId?._id && item.userId?.name) {
-        userMap.set(item.userId._id, item.userId.name);
-      }
-    });
-    return Array.from(userMap.entries()).map(([id, name]) => ({ id, name }));
-  }, [items]);
-
-  // Unified Multi-Filter & Sorting Logic Engine
-  const processedData = useMemo(() => {
-    const cleanSearch = search.trim().toLowerCase();
-
-    let output = items.filter(item => {
-      const matchesStatus = statusFilter === "all" || item.status === statusFilter;
-      const matchesUser = userFilter === "all" || item.userId?._id === userFilter;
-      const matchesSearch =
-        (item.userId?.name || "").toLowerCase().includes(cleanSearch) ||
-        (item.resumeId?.originalName || "").toLowerCase().includes(cleanSearch);
-      return matchesStatus && matchesUser && matchesSearch;
-    });
-
-    if (sortBy === "newest") {
-      output.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-    } else if (sortBy === "oldest") {
-      output.sort((a, b) => new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime());
-    } else if (sortBy === "alphabetical") {
-      output.sort((a, b) => (a.resumeId?.originalName || "").localeCompare(b.resumeId?.originalName || ""));
-    }
-    return output;
-  }, [items, search, statusFilter, userFilter, sortBy]);
-
-  // Paginated View Slice
-  const paginatedData = useMemo(() => {
-    const startIndex = (currentPage - 1) * rowsPerPage;
-    return processedData.slice(startIndex, startIndex + rowsPerPage);
-  }, [processedData, currentPage]);
-
-  const totalPages = Math.ceil(processedData.length / rowsPerPage) || 1;
-
-  // Track layout resets when parameter changes occur
-  useEffect(() => {
-    setCurrentPage(1);
-    setSelected([]);
-  }, [search, statusFilter, userFilter, sortBy]);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
 
   const toggleSelect = (id) => {
     setSelected(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]);
   };
 
   const handleBulkSelectAmount = (amount) => {
-    if (amount === "all") {
-      setSelected(processedData.map(i => i._id));
+    if (amount === "clear") {
+      setSelected([]);
+    } else if (amount === "all") {
+      setSelected(items.map(i => i._id));
     } else {
       const targetCount = parseInt(amount, 10);
-      setSelected(processedData.slice(0, targetCount).map(i => i._id));
+      setSelected(items.slice(0, targetCount).map(i => i._id));
     }
   };
 
-  // ✅ OPTIMIZED: Processes status changes instantly using local state mapping
   const handleBulkUpdate = async (status) => {
-    if (!selected.length || !confirm(`Process ${selected.length} items as ${status.toUpperCase()}?`)) return;
+    if (actionLockRef.current || !selected.length || !confirm(`Process ${selected.length} items as ${status.toUpperCase()}?`)) return;
 
+    actionLockRef.current = true;
     setLoading(true);
-    const res = await bulkUpdateResumeStatus(selected, status);
-    if (res.success) {
-      // Local structural layout updates stop extra network lookups
-      setItems(prevItems => prevItems.map(item => {
-        if (selected.includes(item._id)) {
-          return { ...item, status, updatedAt: new Date().toISOString() };
-        }
-        return item;
-      }));
-      setSelected([]);
-    } else {
-      alert("Database failed to process bulk status updates.");
+    try {
+      const res = await bulkUpdateResumeStatus(selected, status);
+      if (res.success) {
+        setSelected([]);
+        await fetchData();
+      } else {
+        alert("Database failed to process bulk status updates.");
+        setLoading(false);
+      }
+    } finally {
+      actionLockRef.current = false;
     }
-    setLoading(false);
   };
 
-  const exportSelectedOnly = () => {
-    const targetData = items.filter(item => selected.includes(item._id));
-    executeCsvDownload(targetData, "Selected_Draft_Resumes");
+  const exportSelectedOnly = async () => {
+    if (selected.length === 0) return;
+    const res = await exportAdminReportsData({ ids: selected });
+    if (res.success) executeCsvDownload(res.data, "Selected_Draft_Resumes");
   };
 
-  const exportAllCurrentView = () => {
-    executeCsvDownload(processedData, "Filtered_Draft_Resumes");
+  const exportAllCurrentView = async () => {
+    const statuses = statusFilter === "all" ? ["saved", "in-progress", "re-assigned", "review"] : [statusFilter];
+    const res = await exportAdminReportsData({
+      statuses,
+      userId: userFilter,
+      search: debouncedSearch,
+      sortBy,
+    });
+    if (res.success) executeCsvDownload(res.data, "Filtered_Draft_Resumes");
   };
 
-  const exportAllForSpecificUser = () => {
+  const exportAllForSpecificUser = async () => {
     if (userFilter === "all") {
       alert("Please select a specific agent workspace folder dropdown view first.");
       return;
     }
     const targetUser = uniqueUsersList.find(u => u.id === userFilter);
-    executeCsvDownload(processedData, `Drafts_For_${targetUser?.name || 'Agent'}`);
+    const statuses = statusFilter === "all" ? ["saved", "in-progress", "re-assigned", "review"] : [statusFilter];
+    const res = await exportAdminReportsData({
+      statuses,
+      userId: userFilter,
+      search: debouncedSearch,
+      sortBy,
+    });
+    if (res.success) executeCsvDownload(res.data, `Drafts_For_${targetUser?.name || 'Agent'}`);
   };
 
-  if (loading && items.length === 0) return (
-    <div className="h-screen flex flex-col items-center justify-center gap-3 bg-white text-black">
-      <Loader2 className="animate-spin text-black" size={32} />
-      <p className={`${passero.className} text-xs uppercase tracking-[4px] text-zinc-400`}>Accessing System Logs...</p>
-    </div>
-  );
+  if (loading && items.length === 0) return <GlobalSkeleton type="table" count={8} />;
 
   return (
-    <div className={`p-6 md:p-10 max-w-[120rem] mx-auto min-h-screen bg-gray-50/50 text-black ${ubuntu.className}`}>
+    <div className={`p-4 sm:p-6 md:p-10 max-w-[120rem] mx-auto min-h-screen bg-gray-50/50 text-black ${ubuntu.className}`}>
 
       {/* Header View Section */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 mb-8 bg-transparent shrink-0">
@@ -185,21 +197,21 @@ export default function GlobalAuditPage() {
             </div>
             <span className="text-[9px] font-mono font-black uppercase tracking-[3px] text-zinc-400">Master Audit Logs</span>
           </div>
-          <h1 className={`${robotoSlab.className} text-4xl font-black uppercase tracking-tight`}>
+          <h1 className={`${robotoSlab.className} text-3xl sm:text-4xl font-black uppercase tracking-tight`}>
             Saved <span className="text-zinc-400 font-light">Drafts</span>
           </h1>
         </div>
 
         {/* Action Trigger Strip Bar */}
         {selected.length > 0 && (
-          <div className="flex items-center gap-2 bg-white p-2 rounded-xl border border-zinc-200 shadow-sm animate-in zoom-in-95 duration-200 w-full lg:w-auto justify-end">
+          <div className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-xl border border-zinc-200 shadow-sm w-full lg:w-auto justify-end">
             <div className="px-4 border-r border-zinc-100 hidden sm:block">
               <span className="text-xs font-black text-black italic">{selected.length} Selected</span>
             </div>
-            <button onClick={() => handleBulkUpdate('approved')} className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-emerald-700 cursor-pointer transition-all">
+            <button disabled={loading} onClick={() => handleBulkUpdate('approved')} className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-emerald-700 cursor-pointer transition-colors disabled:opacity-50">
               Approve
             </button>
-            <button onClick={() => handleBulkUpdate('rejected')} className="px-4 py-2 bg-rose-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-rose-700 cursor-pointer transition-all">
+            <button disabled={loading} onClick={() => handleBulkUpdate('rejected')} className="px-4 py-2 bg-rose-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-rose-700 cursor-pointer transition-colors disabled:opacity-50">
               Reject
             </button>
           </div>
@@ -229,7 +241,7 @@ export default function GlobalAuditPage() {
               onClick={exportAllCurrentView}
               className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded-xl text-[9px] font-black uppercase tracking-wider cursor-pointer transition-all"
             >
-              <Download size={11} /> Export View Set ({processedData.length})
+              <Download size={11} /> Export View Set ({totalCount})
             </button>
             <button
               onClick={exportAllForSpecificUser}
@@ -247,7 +259,7 @@ export default function GlobalAuditPage() {
             <label className="text-[9px] font-black uppercase tracking-widest text-zinc-400 shrink-0">Agent Map:</label>
             <select
               value={userFilter}
-              onChange={(e) => setUserFilter(e.target.value)}
+              onChange={(e) => { setUserFilter(e.target.value); setCurrentPage(1); setSelected([]); }}
               className="w-full bg-zinc-50 border border-zinc-200 text-[11px] font-bold rounded-xl px-3 py-2 outline-none focus:border-black transition-colors"
             >
               <option value="all">All Tele-callers / Workers</option>
@@ -261,14 +273,14 @@ export default function GlobalAuditPage() {
             <label className="text-[9px] font-black uppercase tracking-widest text-zinc-400 shrink-0">Status State:</label>
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); setSelected([]); }}
               className="w-full bg-zinc-50 border border-zinc-200 text-[11px] font-bold rounded-xl px-3 py-2 outline-none focus:border-black transition-colors"
             >
               <option value="all">All Processing States</option>
               <option value="in-progress">In-Progress</option>
-              <option value="submitted">Submitted</option>
-              <option value="approved">Approved</option>
-              <option value="rejected">Rejected</option>
+              <option value="saved">Saved</option>
+              <option value="re-assigned">Re-assigned</option>
+              <option value="review">Review</option>
             </select>
           </div>
 
@@ -276,7 +288,7 @@ export default function GlobalAuditPage() {
             <label className="text-[9px] font-black uppercase tracking-widest text-zinc-400 shrink-0">Sort Step:</label>
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
+              onChange={(e) => { setSortBy(e.target.value); setCurrentPage(1); }}
               className="w-full bg-zinc-50 border border-zinc-200 text-[11px] font-bold rounded-xl px-3 py-2 outline-none focus:border-black transition-colors"
             >
               <option value="newest">Timestamp: Newest First</option>
@@ -302,7 +314,7 @@ export default function GlobalAuditPage() {
       {/* Brutalist Frame Structural Data Table */}
       <div className="bg-white rounded-2xl border border-zinc-200 shadow-xs overflow-hidden mb-6 relative">
         {loading && (
-          <div className="absolute inset-0 bg-white/60 backdrop-blur-xs z-20 flex items-center justify-center select-none">
+          <div className="absolute inset-0 bg-white/80 z-20 flex items-center justify-center select-none">
             <Loader2 className="animate-spin text-black" size={24} />
           </div>
         )}
@@ -312,10 +324,10 @@ export default function GlobalAuditPage() {
               <tr className="bg-zinc-50 border-b border-zinc-200 font-black uppercase tracking-widest text-[9px] text-zinc-400 select-none">
                 <th className="px-5 py-4 w-12 text-center">
                   <button
-                    onClick={() => handleBulkSelectAmount(selected.length === processedData.length ? "clear" : "all")}
+                    onClick={() => handleBulkSelectAmount(selected.length === items.length && items.length > 0 ? "clear" : "all")}
                     className="cursor-pointer text-zinc-300 hover:text-black transition-colors"
                   >
-                    {selected.length === processedData.length && processedData.length > 0 ? (
+                    {selected.length === items.length && items.length > 0 ? (
                       <CheckSquare size={14} className="text-black" />
                     ) : (
                       <Square size={14} />
@@ -329,8 +341,8 @@ export default function GlobalAuditPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 text-xs">
-              {paginatedData.map((item) => {
-                const isSelected = selected.includes(item._id);
+              {items.map((item) => {
+                const isSelected = selectedSet.has(item._id);
                 return (
                   <tr key={item._id} className={`hover:bg-zinc-50/50 transition-colors ${isSelected ? 'bg-zinc-50' : ''}`}>
                     <td className="px-5 py-4 text-center">
@@ -374,7 +386,7 @@ export default function GlobalAuditPage() {
                 );
               })}
 
-              {processedData.length === 0 && !loading && (
+              {items.length === 0 && !loading && (
                 <tr>
                   <td colSpan={5} className="text-center py-20 bg-white select-none">
                     <p className="text-[10px] font-mono font-black uppercase tracking-widest text-zinc-300">No matching tracking records found within this vector block</p>

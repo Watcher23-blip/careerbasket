@@ -5,13 +5,17 @@ import connectDB from "@/lib/db";
 import User from "@/models/User";
 import ResumeInstance from "@/models/ResumeInstance"; // Ensure this model is imported here!
 import { revalidatePath } from "next/cache";
+import { requireSelfOrAdmin } from "@/lib/auth";
 
 export async function getLatestUserData(userId) {
   try {
+    const auth = await requireSelfOrAdmin(userId);
+    if (!auth.ok) return { success: false, error: auth.error };
     await connectDB();
     
+    const targetUserId = auth.session.role === "admin" && userId ? userId : auth.session.userId;
     // 1. Fetch persistent database metrics structure profile safely
-    const user = await User.findById(userId).select("-password").lean();
+    const user = await User.findById(targetUserId).select("-password").lean();
     if (!user) return { success: false, error: "User profile workstation not located." };
     
     // 2. Calculate timezone-aware UTC boundary matching MongoDB date strings

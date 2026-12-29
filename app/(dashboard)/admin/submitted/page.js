@@ -1,17 +1,21 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
-import { getAdminReports, bulkUpdateResumeStatus } from "@/app/actions/admin";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import {
+  getAdminReportsPaginated,
+  exportAdminReportsData,
+  bulkUpdateResumeStatus,
+} from "@/app/actions/admin";
 import { 
   CheckCircle, XCircle, Search, 
   FileText, ExternalLink, Loader2, 
-  CheckSquare, Square, RefreshCcw,
+  CheckSquare, Square,
   ShieldCheck, Eye, Download, ChevronLeft, ChevronRight
 } from "lucide-react";
 import { robotoSlab } from "@/lib/fonts";
 import Link from "next/link";
+import GlobalSkeleton from "@/components/GlobalSkeleton";
 
-// 3-way pure CSV distribution generator handling every explicit schema property
 const executeCsvDownload = (dataset, reportTitle) => {
   if (!dataset || dataset.length === 0) {
     alert("No records found to generate CSV download.");
@@ -36,6 +40,7 @@ const executeCsvDownload = (dataset, reportTitle) => {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 };
 
 export default function AdminSubmittedContent() {
@@ -43,83 +48,79 @@ export default function AdminSubmittedContent() {
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedUserFilter, setSelectedUserFilter] = useState("all");
   const [sortBy, setSortBy] = useState("newest");
   const [activeTab, setActiveTab] = useState("submitted");
+  const [uniqueUsersList, setUniqueUsersList] = useState([]);
+  const [tabCounts, setTabCounts] = useState({ submitted: 0, approved: 0, rejected: 0, review: 0 });
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [isUpdating, setIsUpdating] = useState(false);
   
   const [currentPage, setCurrentPage] = useState(1);
   const rowsPerPage = 25;
+  const actionLockRef = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
+
+  const fetchData = useCallback(async () => {
+    try {
+      const res = await getAdminReportsPaginated({
+        page: currentPage,
+        limit: rowsPerPage,
+        status: activeTab,
+        userId: selectedUserFilter,
+        search: debouncedSearch,
+        sortBy,
+      });
+      if (res.success) {
+        setSubmissions(res.data);
+        setTotalPages(res.totalPages || 1);
+        setTotalCount(res.totalCount || 0);
+        if (res.tabCounts) setTabCounts(res.tabCounts);
+        if (res.usersList) setUniqueUsersList(res.usersList);
+      }
+    } catch (err) {
+      console.error("Admin Fetch Error:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [currentPage, activeTab, selectedUserFilter, debouncedSearch, sortBy]);
 
   useEffect(() => {
     let cancelled = false;
-    async function fetchData() {
-      try {
-        const res = await getAdminReports(["submitted", "approved", "rejected", "review"]);
+    getAdminReportsPaginated({
+      page: currentPage,
+      limit: rowsPerPage,
+      status: activeTab,
+      userId: selectedUserFilter,
+      search: debouncedSearch,
+      sortBy,
+    })
+      .then((res) => {
         if (!cancelled && res.success) {
           setSubmissions(res.data);
+          setTotalPages(res.totalPages || 1);
+          setTotalCount(res.totalCount || 0);
+          if (res.tabCounts) setTabCounts(res.tabCounts);
+          if (res.usersList) setUniqueUsersList(res.usersList);
         }
-      } catch (err) {
-        console.error("Admin Fetch Error:", err);
-      } finally {
+      })
+      .catch((err) => console.error("Admin Fetch Error:", err))
+      .finally(() => {
         if (!cancelled) setLoading(false);
-      }
-    }
-    fetchData();
+      });
     return () => { cancelled = true; };
-  }, []);
+  }, [currentPage, activeTab, selectedUserFilter, debouncedSearch, sortBy]);
 
-  const uniqueUsersList = useMemo(() => {
-    const userMap = new Map();
-    submissions.forEach(item => {
-      if (item.userId?._id && item.userId?.name) {
-        userMap.set(item.userId._id, item.userId.name);
-      }
-    });
-    return Array.from(userMap.entries()).map(([id, name]) => ({ id, name }));
-  }, [submissions]);
-
-  // ✅ OPTIMIZED: Memoized collection counts prevent typing performance leaks entirely
-  const tabCounts = useMemo(() => {
-    const counts = { submitted: 0, approved: 0, rejected: 0, review: 0 };
-    submissions.forEach(s => {
-      if (counts[s.status] !== undefined) counts[s.status]++;
-    });
-    return counts;
-  }, [submissions]);
-
-  const processedData = useMemo(() => {
-    const cleanSearch = searchTerm.toLowerCase().trim();
-    
-    let output = submissions.filter(item => {
-      const matchesStatus = item.status === activeTab;
-      const matchesUser = selectedUserFilter === "all" || item.userId?._id === selectedUserFilter;
-      const matchesSearch = 
-        (item.resumeId?.originalName || "").toLowerCase().includes(cleanSearch) || 
-        (item.userId?.name || "").toLowerCase().includes(cleanSearch);
-      return matchesStatus && matchesUser && matchesSearch;
-    });
-
-    if (sortBy === "newest") {
-      output.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-    } else if (sortBy === "oldest") {
-      output.sort((a, b) => new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime());
-    } else if (sortBy === "alphabetical") {
-      output.sort((a, b) => (a.resumeId?.originalName || "").localeCompare(b.resumeId?.originalName || ""));
-    }
-    return output;
-  }, [submissions, activeTab, selectedUserFilter, searchTerm, sortBy]);
-
-  const paginatedData = useMemo(() => {
-    const startIndex = (currentPage - 1) * rowsPerPage;
-    return processedData.slice(startIndex, startIndex + rowsPerPage);
-  }, [processedData, currentPage]);
-
-  const totalPages = Math.ceil(processedData.length / rowsPerPage) || 1;
-
-  useEffect(() => {
-    setCurrentPage(1);
-    setSelectedIds([]);
-  }, [activeTab, selectedUserFilter, searchTerm, sortBy]);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   const toggleSelect = (id) => {
     setSelectedIds(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]);
@@ -127,15 +128,15 @@ export default function AdminSubmittedContent() {
 
   const handleBulkSelectAmount = (amount) => {
     if (amount === "all") {
-      setSelectedIds(processedData.map(i => i._id));
+      setSelectedIds(submissions.map(i => i._id));
     } else {
       const targetCount = parseInt(amount, 10);
-      setSelectedIds(processedData.slice(0, targetCount).map(i => i._id));
+      setSelectedIds(submissions.slice(0, targetCount).map(i => i._id));
     }
   };
 
-  // ✅ OPTIMIZED: Mutates row status items inline locally to stop forced network re-fetching
   const handleAction = async (status, specifiedIds = null) => {
+    if (actionLockRef.current) return;
     const targetIds = specifiedIds || selectedIds;
     if (targetIds.length === 0) return;
 
@@ -144,47 +145,57 @@ export default function AdminSubmittedContent() {
       if (!confirm) return;
     }
 
-    const res = await bulkUpdateResumeStatus(targetIds, status);
-    if (res.success) {
-      setSubmissions(prev => prev.map(item => {
-        if (targetIds.includes(item._id)) {
-          return { ...item, status, updatedAt: new Date().toISOString() };
-        }
-        return item;
-      }));
-      setSelectedIds([]);
-    } else {
-      alert("System failed to process status state modifications.");
+    actionLockRef.current = true;
+    setIsUpdating(true);
+    try {
+      const res = await bulkUpdateResumeStatus(targetIds, status);
+      if (res.success) {
+        setSelectedIds([]);
+        fetchData();
+      } else {
+        alert("System failed to process status state modifications.");
+      }
+    } finally {
+      actionLockRef.current = false;
+      setIsUpdating(false);
     }
   };
 
-  const exportSelectedOnly = () => {
-    const targetData = submissions.filter(item => selectedIds.includes(item._id));
-    executeCsvDownload(targetData, "Selected_Resumes");
+  const exportSelectedOnly = async () => {
+    if (selectedIds.length === 0) return;
+    const res = await exportAdminReportsData({ ids: selectedIds });
+    if (res.success) executeCsvDownload(res.data, "Selected_Resumes");
   };
 
-  const exportAllCurrentTab = () => {
-    executeCsvDownload(processedData, `All_${activeTab}_Resumes`);
+  const exportAllCurrentTab = async () => {
+    const res = await exportAdminReportsData({
+      statuses: [activeTab],
+      userId: selectedUserFilter,
+      search: debouncedSearch,
+      sortBy,
+    });
+    if (res.success) executeCsvDownload(res.data, `All_${activeTab}_Resumes`);
   };
 
-  const exportAllForSpecificUser = () => {
+  const exportAllForSpecificUser = async () => {
     if (selectedUserFilter === "all") {
       alert("Please select a specific agent from the dropdown filter first.");
       return;
     }
     const targetUser = uniqueUsersList.find(u => u.id === selectedUserFilter);
-    executeCsvDownload(processedData, `Data_For_${targetUser?.name || 'Agent'}`);
+    const res = await exportAdminReportsData({
+      statuses: [activeTab],
+      userId: selectedUserFilter,
+      search: debouncedSearch,
+      sortBy,
+    });
+    if (res.success) executeCsvDownload(res.data, `Data_For_${targetUser?.name || 'Agent'}`);
   };
 
-  if (loading) return (
-    <div className="h-screen flex flex-col items-center justify-center bg-white gap-4">
-      <Loader2 className="animate-spin text-zinc-900" size={32} />
-      <p className="text-[10px] font-mono font-black uppercase tracking-[0.3em] text-zinc-400">Syncing Master Database...</p>
-    </div>
-  );
+  if (loading && submissions.length === 0) return <GlobalSkeleton type="table" count={8} />;
 
   return (
-    <div className="p-6 md:p-8 max-w-[120rem] mx-auto min-h-screen bg-slate-50/30 font-sans text-black">
+    <div className="p-4 sm:p-6 md:p-8 max-w-[120rem] mx-auto min-h-screen bg-slate-50/30 font-sans text-black">
       
       {/* Header Grid Wrap */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-6 mb-6">
@@ -195,24 +206,24 @@ export default function AdminSubmittedContent() {
             </div>
             <span className="text-[9px] font-mono font-black uppercase tracking-[0.4em] text-blue-600">Operations Control</span>
           </div>
-          <h1 className={`${robotoSlab.className} text-4xl font-black uppercase tracking-tight`}>
+          <h1 className={`${robotoSlab.className} text-3xl sm:text-4xl font-black uppercase tracking-tight`}>
             Review <span className="text-blue-600 font-light">Portal</span>
           </h1>
         </div>
 
         {selectedIds.length > 0 && (
-          <div className="flex items-center gap-2 bg-white p-2 rounded-xl border border-zinc-200 shadow-sm animate-in zoom-in-95 duration-200 w-full lg:w-auto justify-end">
+          <div className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-xl border border-zinc-200 shadow-sm w-full lg:w-auto justify-end">
             <div className="px-4 border-r border-zinc-100 hidden sm:block">
                <span className="text-xs font-black text-blue-600 italic">{selectedIds.length} Selected</span>
             </div>
-            <button onClick={() => handleAction('approved')} className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-emerald-700 cursor-pointer transition-all">
-              Approve
+            <button disabled={isUpdating} onClick={() => handleAction('approved')} className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-emerald-700 cursor-pointer transition-colors disabled:opacity-50 inline-flex items-center gap-1.5">
+              {isUpdating && <Loader2 size={12} className="animate-spin" />} Approve
             </button>
-            <button onClick={() => handleAction('rejected')} className="px-4 py-2 bg-rose-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-rose-700 cursor-pointer transition-all">
-              Reject
+            <button disabled={isUpdating} onClick={() => handleAction('rejected')} className="px-4 py-2 bg-rose-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-rose-700 cursor-pointer transition-colors disabled:opacity-50 inline-flex items-center gap-1.5">
+              {isUpdating && <Loader2 size={12} className="animate-spin" />} Reject
             </button>
-            <button onClick={() => handleAction('review')} className="px-4 py-2 bg-amber-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-amber-600 cursor-pointer transition-all">
-              Review
+            <button disabled={isUpdating} onClick={() => handleAction('review')} className="px-4 py-2 bg-amber-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-amber-600 cursor-pointer transition-colors disabled:opacity-50 inline-flex items-center gap-1.5">
+              {isUpdating && <Loader2 size={12} className="animate-spin" />} Review
             </button>
           </div>
         )}
@@ -242,7 +253,7 @@ export default function AdminSubmittedContent() {
               onClick={exportAllCurrentTab}
               className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded-xl text-[9px] font-black uppercase tracking-wider cursor-pointer transition-all"
             >
-              <Download size={11} /> Export Tab Data ({processedData.length})
+              <Download size={11} /> Export Tab Data ({totalCount})
             </button>
             <button 
               onClick={exportAllForSpecificUser}
@@ -259,7 +270,7 @@ export default function AdminSubmittedContent() {
             <label className="text-[9px] font-black uppercase tracking-widest text-zinc-400 shrink-0">Agent Map:</label>
             <select
               value={selectedUserFilter}
-              onChange={(e) => setSelectedUserFilter(e.target.value)}
+              onChange={(e) => { setSelectedUserFilter(e.target.value); setCurrentPage(1); setSelectedIds([]); }}
               className="w-full bg-zinc-50 border border-zinc-200 text-[11px] font-bold rounded-xl px-3 py-2 outline-none focus:border-black transition-colors"
             >
               <option value="all">All Tele-callers / Workers</option>
@@ -273,7 +284,7 @@ export default function AdminSubmittedContent() {
             <label className="text-[9px] font-black uppercase tracking-widest text-zinc-400 shrink-0">Sequence:</label>
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
+              onChange={(e) => { setSortBy(e.target.value); setCurrentPage(1); }}
               className="w-full bg-zinc-50 border border-zinc-200 text-[11px] font-bold rounded-xl px-3 py-2 outline-none focus:border-black transition-colors"
             >
               <option value="newest">Timestamp: Newest First</option>
@@ -283,7 +294,7 @@ export default function AdminSubmittedContent() {
           </div>
           
           <div className="w-full md:w-1/3 text-left md:text-right text-[9px] font-mono font-black text-zinc-400 uppercase tracking-widest">
-            Matching Metrics: <span className="text-zinc-900 font-sans text-xs">{processedData.length} entries located</span>
+            Matching Metrics: <span className="text-zinc-900 font-sans text-xs">{totalCount} entries located</span>
           </div>
         </div>
       </div>
@@ -295,7 +306,7 @@ export default function AdminSubmittedContent() {
             {["submitted", "approved", "rejected", "review"].map((tab) => (
               <button
                 key={tab}
-                onClick={() => setActiveTab(tab)}
+                onClick={() => { setActiveTab(tab); setCurrentPage(1); setSelectedIds([]); }}
                 className={`px-5 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest cursor-pointer transition-all ${
                   activeTab === tab 
                     ? 'bg-black text-white shadow-xs' 
@@ -320,8 +331,8 @@ export default function AdminSubmittedContent() {
 
       {/* Main Render List */}
       <div className="space-y-3 mb-6">
-        {paginatedData.map((item) => {
-          const isSelected = selectedIds.includes(item._id);
+        {submissions.map((item) => {
+          const isSelected = selectedSet.has(item._id);
           return (
             <div 
               key={item._id} 
@@ -378,7 +389,7 @@ export default function AdminSubmittedContent() {
           );
         })}
 
-        {processedData.length === 0 && (
+        {submissions.length === 0 && (
           <div className="text-center py-16 bg-white border-2 border-dashed rounded-2xl border-zinc-200 p-6 select-none">
             <p className="text-[10px] font-mono font-black uppercase tracking-widest text-zinc-300">No matching tracking tokens found within this vector segment</p>
           </div>

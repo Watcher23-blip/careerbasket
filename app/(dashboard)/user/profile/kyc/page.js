@@ -6,12 +6,13 @@ import { useUserStore } from "@/store/useUserStore";
 import { getKycRecord, submitKycWithFiles } from "@/app/actions/kyc";
 import { 
   Upload, ArrowLeft, ShieldCheck, Loader2, 
-  FileCheck, AlertCircle, Database, CheckCircle 
+  FileCheck, Database, CheckCircle 
 } from "lucide-react";
 import { toast } from "sonner";
+import GlobalSkeleton from "@/components/GlobalSkeleton";
 
 export default function KYCVerificationPage() {
-  const { user } = useUserStore();
+  const user = useUserStore((s) => s.user);
   const [isPending, startTransition] = useTransition();
   const [kycRecord, setKycRecord] = useState(null);
   const [isMounted, setIsMounted] = useState(false);
@@ -21,6 +22,7 @@ export default function KYCVerificationPage() {
   const [addrFile, setAddrFile] = useState(null);
   const idFileRef = useRef(null);
   const addrFileRef = useRef(null);
+  const submitLockRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -38,6 +40,7 @@ export default function KYCVerificationPage() {
 
  const handleKycSubmit = async (e) => {
     e.preventDefault();
+    if (submitLockRef.current || isPending || isLocked) return;
     
     // Guard conditions: Ensure files exist if not already archived on the server
     if (!kycRecord?.documents?.idProof?.fileUrl && !idFile) {
@@ -47,6 +50,7 @@ export default function KYCVerificationPage() {
       return toast.error("Please select a valid Address Proof PDF document.");
     }
 
+    submitLockRef.current = true;
     const formData = new FormData(e.currentTarget);
     
     // ✅ FIX: Manually inject the React state file references into your formData structure
@@ -54,33 +58,37 @@ export default function KYCVerificationPage() {
     if (addrFile) formData.set("addrFile", addrFile);
 
     startTransition(async () => {
-      const res = await submitKycWithFiles(user?.id, formData);
-      if (res.success) {
-        toast.success("Identity records synchronized.");
-        
-        // Reset state values cleanly
-        setIdFile(null);
-        setAddrFile(null);
-        
-        const updated = await getKycRecord(user?.id);
-        if (updated.success) setKycRecord(updated.data);
-      } else {
-        toast.error(res.error || "Compliance submission failed.");
+      try {
+        const res = await submitKycWithFiles(user?.id, formData);
+        if (res.success) {
+          toast.success("Identity records synchronized.");
+          
+          // Reset state values cleanly
+          setIdFile(null);
+          setAddrFile(null);
+          
+          const updated = await getKycRecord(user?.id);
+          if (updated.success) setKycRecord(updated.data);
+        } else {
+          toast.error(res.error || "Compliance submission failed.");
+        }
+      } finally {
+        submitLockRef.current = false;
       }
     });
   };
 
-  if (!isMounted) return null;
+  if (!isMounted) return <GlobalSkeleton type="table" count={5} />;
 
   const isLocked = kycRecord?.documents?.status === "pending";
   const isVerified = kycRecord?.documents?.status === "verified";
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6 md:p-12 font-sans text-slate-900 text-left">
+    <div className="min-h-screen bg-slate-50 p-4 sm:p-6 md:p-12 font-sans text-slate-900 text-left">
       
       {/* ─── HEADER ─── */}
-      <div className="max-w-6xl mx-auto flex flex-col md:flex-row justify-between items-start md:items-center mb-10 gap-4">
-        <h1 className="text-3xl font-bold tracking-tight">KYC Verification</h1>
+      <div className="max-w-6xl mx-auto flex flex-col md:flex-row justify-between items-start md:items-center mb-8 sm:mb-10 gap-4">
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">KYC Verification</h1>
         <div className="flex items-center gap-2 text-sm text-slate-400 font-bold uppercase tracking-widest">
           Dashboard / <span className="text-violet-600">KYC Docs</span>
         </div>
@@ -88,7 +96,7 @@ export default function KYCVerificationPage() {
 
       {/* ─── COMPLIANCE CARD ─── */}
       <div className="max-w-6xl mx-auto bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="p-8 md:p-12">
+        <div className="p-6 sm:p-8 md:p-12">
           
           <div className="flex justify-between items-start mb-12">
             <div className="text-left">

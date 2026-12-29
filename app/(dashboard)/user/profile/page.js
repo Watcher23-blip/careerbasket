@@ -7,7 +7,7 @@ import { getKycRecord } from "@/app/actions/kyc";
 import { robotoSlab } from "@/lib/fonts";
 
 export default function UserProfilePage() {
-  const { user } = useUserStore();
+  const user = useUserStore((s) => s.user);
   const [kycRecord, setKycRecord] = useState(null);
   const [isProfileLocked, setIsProfileLocked] = useState(true);
 
@@ -30,18 +30,18 @@ export default function UserProfilePage() {
         <div>Dashboard / <span className="text-violet-600">Profile</span></div>
       </nav>
 
-      <div className="max-w-[1400px] mx-auto px-6 space-y-8">
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 space-y-8">
         {/* Banner Section */}
-        <div className="bg-gradient-to-r from-violet-600 to-indigo-500 rounded-[2.5rem] p-10 flex flex-col md:flex-row justify-between items-center text-white shadow-xl gap-6">
-          <div className="flex items-center gap-10">
-            <div className="w-32 h-32 bg-white rounded-full flex items-center justify-center text-slate-200 font-bold text-6xl shadow-2xl">D</div>
-            <div className="space-y-4 text-left">
+        <div className="bg-gradient-to-r from-violet-600 to-indigo-500 rounded-3xl sm:rounded-[2.5rem] p-6 sm:p-10 flex flex-col md:flex-row justify-between items-center text-white shadow-xl gap-6">
+          <div className="flex flex-col sm:flex-row items-center gap-6 sm:gap-10 text-center sm:text-left">
+            <div className="w-24 h-24 sm:w-32 sm:h-32 bg-white rounded-full flex items-center justify-center text-slate-200 font-bold text-5xl sm:text-6xl shadow-xl shrink-0">D</div>
+            <div className="space-y-3 sm:space-y-4">
               <p className="text-[14px] opacity-80">Freelancer Profile</p>
-              <h1 className={`${robotoSlab.className} text-4xl md:text-6xl font-bold tracking-tight text-white`}>
+              <h1 className={`${robotoSlab.className} text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-white`}>
                 {user?.name || "David kumar"}
               </h1>
-              <div className="flex gap-3">
-                <div className="bg-white/20 backdrop-blur-md text-white px-4 py-1.5 rounded-full text-[12px] font-bold flex items-center gap-2">
+              <div className="flex justify-center sm:justify-start gap-3">
+                <div className="bg-white/20 text-white px-4 py-1.5 rounded-full text-[12px] font-bold flex items-center gap-2">
                   <ShieldCheck size={14} /> Login ID: {user?.loginId || "NA"}
                 </div>
               </div>

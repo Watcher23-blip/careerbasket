@@ -2,11 +2,12 @@
 import dynamic from 'next/dynamic';
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { getAdminReports, bulkUpdateResumeStatus } from "@/app/actions/admin"; 
+import { getAdminReportById, bulkUpdateResumeStatus } from "@/app/actions/admin"; 
 import { passero, robotoSlab } from "@/lib/fonts";
+import GlobalSkeleton from "@/components/GlobalSkeleton";
 import { 
   ArrowLeft, CheckCircle, XCircle, FileText, User, GraduationCap, 
-  Briefcase, Loader2, ShieldCheck, MapPin, Database, Eye, RefreshCcw
+  Briefcase, Loader2, MapPin, Database, Eye, RefreshCcw
 } from "lucide-react";
 import Link from "next/link";
 
@@ -29,15 +30,15 @@ function AdminReviewDetailContent() {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isActionLoading, setIsActionLoading] = useState(false);
+  const [mobileTab, setMobileTab] = useState("pdf");
 
   useEffect(() => {
     let cancelled = false;
     async function loadData() {
       try {
-        const res = await getAdminReports(["submitted", "approved", "rejected"]);
-        if (!cancelled && res.success) {
-          const currentItem = res.data.find(item => item._id === id);
-          if (currentItem) setDetail(currentItem);
+        const res = await getAdminReportById(id);
+        if (!cancelled && res.success && res.data) {
+          setDetail(res.data);
         }
       } catch (err) {
         console.error(err);
@@ -57,34 +58,27 @@ function AdminReviewDetailContent() {
     setIsActionLoading(false);
   };
 
-  if (loading) return (
-    <div className="h-screen flex flex-col items-center justify-center bg-white gap-4 text-black">
-      <Loader2 className="animate-spin" size={40} />
-      <p className={`${passero.className} text-[10px] uppercase tracking-[5px] text-zinc-400`}>
-        Initializing Audit Matrix...
-      </p>
-    </div>
-  );
+  if (loading) return <GlobalSkeleton type="table" count={6} />;
 
   const formData = detail?.formData || {};
   const pdfUrl = detail?.resumeId?.fileUrl;
 
   return (
-    <div className={`h-screen flex flex-col bg-white overflow-hidden ${robotoSlab.className} text-black`}>
+    <div className={`h-[calc(100dvh-3.5rem)] lg:h-screen flex flex-col bg-white overflow-hidden ${robotoSlab.className} text-black`}>
       
       {/* ── STABLE STRUCTURAL HEADER ── */}
-      <header className="shrink-0 h-24 border-b border-slate-500 px-6 flex items-center justify-between bg-white z-50">
-        <div className="flex items-center gap-4">
-          <Link href="/admin/submitted" className="p-2 hover:bg-black hover:text-white rounded-xl transition-all">
+      <header className="shrink-0 min-h-16 lg:h-24 border-b border-slate-500 px-4 sm:px-6 py-3 lg:py-0 flex flex-wrap items-center justify-between gap-3 bg-white z-30">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+          <Link href="/admin/submitted" className="p-2 hover:bg-black hover:text-white rounded-xl transition-colors shrink-0">
             <ArrowLeft size={18} />
           </Link>
-          <div className="w-px h-12 bg-black" />
-          <div className="flex flex-col gap-1.5">
-            <h2 className="text-[14px] font-black text-black flex items-center gap-2">
-              <Eye size={14} />
-              <span className="max-w-xs truncate">{detail?.resumeId?.originalName || "Untitled_Data_Stream.pdf"}</span>
+          <div className="w-px h-8 sm:h-12 bg-black shrink-0" />
+          <div className="flex flex-col gap-1 min-w-0">
+            <h2 className="text-xs sm:text-[14px] font-black text-black flex items-center gap-2 min-w-0">
+              <Eye size={14} className="shrink-0" />
+              <span className="max-w-[180px] sm:max-w-xs truncate">{detail?.resumeId?.originalName || "Untitled_Data_Stream.pdf"}</span>
             </h2>
-            <div className="flex items-center gap-3 text-[9px] font-mono uppercase tracking-wider text-black/40">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[9px] font-mono uppercase tracking-wider text-black/40">
                <div>Record: <span className="text-black font-bold">{detail?._id?.slice(-6).toUpperCase()}</span></div>
                <div className="w-1 h-1 bg-black/20 rounded-full" />
                <div>Agent Node: <span className="text-blue-600 font-bold">{detail?.userId?.name || 'Unassigned'}</span></div>
@@ -95,39 +89,61 @@ function AdminReviewDetailContent() {
         </div>
 
         {/* ── ACTION TRIGGER STRIP ── */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto justify-end">
           <button 
             onClick={() => handleDecision('review')} 
             disabled={isActionLoading} 
-            className="group px-5 py-3 border-2 border-amber-500 bg-white text-amber-600 text-[10px] font-black uppercase tracking-[0.2em] cursor-pointer hover:bg-amber-500 hover:text-white transition-all duration-300 rounded-xl flex items-center justify-center gap-2"
+            className="group px-3 sm:px-5 py-2.5 sm:py-3 border-2 border-amber-500 bg-white text-amber-600 text-[10px] font-black uppercase tracking-[0.15em] sm:tracking-[0.2em] cursor-pointer hover:bg-amber-500 hover:text-white transition-colors duration-200 rounded-xl flex items-center justify-center gap-2 disabled:opacity-40"
           >
-            <RefreshCcw size={14} /> Send back to Review
+            {isActionLoading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCcw size={14} />} Send back to Review
           </button>
           
           <button 
             onClick={() => handleDecision('rejected')} 
             disabled={isActionLoading} 
-            className="group px-5 py-3 border-2 border-rose-600 bg-white text-rose-600 text-[10px] font-black uppercase tracking-[0.2em] cursor-pointer hover:bg-rose-600 hover:text-white transition-all duration-300 rounded-xl flex items-center justify-center gap-2"
+            className="group px-3 sm:px-5 py-2.5 sm:py-3 border-2 border-rose-600 bg-white text-rose-600 text-[10px] font-black uppercase tracking-[0.15em] sm:tracking-[0.2em] cursor-pointer hover:bg-rose-600 hover:text-white transition-colors duration-200 rounded-xl flex items-center justify-center gap-2 disabled:opacity-40"
           >
-            <XCircle size={14} /> Revoke / Reject
+            {isActionLoading ? <Loader2 size={14} className="animate-spin" /> : <XCircle size={14} />} Revoke / Reject
           </button>
           
           <button 
             onClick={() => handleDecision('approved')} 
             disabled={isActionLoading} 
-            className="group px-6 py-3 bg-black border-2 border-black text-white text-[10px] font-black uppercase tracking-[0.2em] cursor-pointer hover:bg-neutral-800 hover:border-neutral-800 transition-all duration-300 rounded-xl flex items-center justify-center gap-2 shadow-lg"
+            className="group px-4 sm:px-6 py-2.5 sm:py-3 bg-black border-2 border-black text-white text-[10px] font-black uppercase tracking-[0.15em] sm:tracking-[0.2em] cursor-pointer hover:bg-neutral-800 hover:border-neutral-800 transition-colors duration-200 rounded-xl flex items-center justify-center gap-2 shadow-lg disabled:opacity-40"
           >
-            <CheckCircle size={14} className="text-emerald-400" /> Authorize Data
+            {isActionLoading ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} className="text-emerald-400" />} Authorize Data
           </button>
         </div>
       </header>
+
+      {/* Mobile / Tablet Switcher Tabs */}
+      <div className="lg:hidden shrink-0 grid grid-cols-2 border-b border-slate-200 bg-slate-50 p-1.5 gap-1.5">
+        <button
+          type="button"
+          onClick={() => setMobileTab("pdf")}
+          className={`py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer ${
+            mobileTab === "pdf" ? "bg-black text-white" : "text-slate-600 hover:bg-white"
+          }`}
+        >
+          Document PDF
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileTab("form")}
+          className={`py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer ${
+            mobileTab === "form" ? "bg-black text-white" : "text-slate-600 hover:bg-white"
+          }`}
+        >
+          Extracted Data
+        </button>
+      </div>
 
       {/* ── MAIN WORKSPACE SPLIT DOCK ── */}
       <main className="flex flex-1 min-h-0 overflow-hidden">
         
         {/* LEFT COMPONENT COLUMN: NATIVE RENDERING FILE CANVAS */}
-        <section className="w-1/2 h-full flex flex-col border-r-2 bg-white overflow-hidden">
-          <div className="flex-1 bg-zinc-200 p-4 relative overflow-hidden">
+        <section className={`${mobileTab === "pdf" ? "flex" : "hidden"} lg:flex w-full lg:w-1/2 h-full flex-col lg:border-r-2 bg-white overflow-hidden`}>
+          <div className="flex-1 bg-zinc-200 p-2 sm:p-4 relative overflow-hidden">
             <div className="w-full h-full bg-white rounded-2xl border-2 border-black shadow-[10px_10px_0px_0px_rgba(0,0,0,0.05)] relative overflow-hidden">
               {pdfUrl ? (
                 <PdfViewer fileUrl={pdfUrl} />
@@ -153,15 +169,15 @@ function AdminReviewDetailContent() {
         </section>
 
         {/* RIGHT COMPONENT COLUMN: EXPLORATION FORGE FIELD INVENTORY */}
-        <section className="w-1/2 h-full overflow-y-auto bg-white p-10 scroll-smooth">
-          <div className="max-w-2xl mx-auto space-y-14 pb-24">
+        <section className={`${mobileTab === "form" ? "block" : "hidden"} lg:block w-full lg:w-1/2 h-full overflow-y-auto bg-white p-4 sm:p-8 lg:p-10 scroll-smooth`}>
+          <div className="max-w-2xl mx-auto space-y-10 sm:space-y-14 pb-24">
             
             <header className="space-y-3">
               <div className="inline-flex items-center gap-2 px-3 py-1 bg-black text-white rounded-md">
                 <Database size={12} />
                 <span className="text-[9px] font-black uppercase tracking-widest">GrowthForge Spec Profile</span>
               </div>
-              <h3 className={`${passero.className} text-5xl uppercase tracking-tighter text-black leading-none`}>
+              <h3 className={`${passero.className} text-3xl sm:text-5xl uppercase tracking-tighter text-black leading-none`}>
                 Extracted Audit Matrix
               </h3>
             </header>

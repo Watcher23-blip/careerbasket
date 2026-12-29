@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
-import { Send, CheckCircle, Lock, ShieldCheck, User, Clock } from "lucide-react";
+import { Send, CheckCircle, Lock, ShieldCheck, User, Clock, Loader2 } from "lucide-react";
 import { adminReply, updateTicketStatus } from "@/app/actions/queries";
 import { toast } from "sonner";
 
@@ -9,9 +9,11 @@ export default function AdminChatInterface({ query }) {
   const [input, setInput] = useState("");
   const [localMessages, setLocalMessages] = useState(query.messages);
   const [isSending, setIsSending] = useState(false);
+  const [isResolving, setIsResolving] = useState(false);
+  const [resolvedClosed, setResolvedClosed] = useState(query.status === "closed");
   
   const scrollRef = useRef(null);
-  const isClosed = query.status === "closed";
+  const isClosed = resolvedClosed;
 
   // Still use an effect for scrolling, as that is a side-effect (DOM update)
   useEffect(() => {
@@ -48,7 +50,7 @@ export default function AdminChatInterface({ query }) {
   return (
     <div className="flex flex-col h-full bg-white text-left font-sans">
       {/* Dynamic Header */}
-      <div className="px-8 py-4 border-b border-slate-100 flex justify-between items-center bg-white/80 backdrop-blur-md sticky top-0 z-10">
+      <div className="px-4 sm:px-8 py-4 border-b border-slate-100 flex justify-between items-center bg-white sticky top-0 z-10">
      
         
         {isClosed ? (
@@ -57,10 +59,24 @@ export default function AdminChatInterface({ query }) {
           </div>
         ) : (
           <button 
-            onClick={() => updateTicketStatus(query._id, "closed")}
-            className="flex items-center gap-2 px-5 py-2 bg-emerald-50 text-emerald-600 border border-emerald-100 rounded-2xl text-[9px] font-black uppercase tracking-widest hover:bg-emerald-600 hover:text-white transition-all shadow-sm active:scale-95"
+            disabled={isResolving}
+            onClick={async () => {
+              if (isResolving) return;
+              setIsResolving(true);
+              try {
+                const res = await updateTicketStatus(query._id, "closed");
+                if (res?.success) {
+                  setResolvedClosed(true);
+                  toast.success("Ticket resolved");
+                }
+              } finally {
+                setIsResolving(false);
+              }
+            }}
+            className="flex items-center gap-2 px-5 py-2 bg-emerald-50 text-emerald-600 border border-emerald-100 rounded-2xl text-[9px] font-black uppercase tracking-widest hover:bg-emerald-600 hover:text-white transition-colors shadow-sm active:scale-95 disabled:opacity-50 cursor-pointer"
           >
-            <CheckCircle size={14} /> Resolve Ticket
+            {isResolving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
+            {isResolving ? "Resolving..." : "Resolve Ticket"}
           </button>
         )}
       </div>

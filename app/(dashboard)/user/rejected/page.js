@@ -6,67 +6,65 @@ import { useUserStore } from "@/store/useUserStore";
 import { passero } from "@/lib/fonts";
 import { 
   AlertCircle, RefreshCw, Loader2, 
-  Search, History, ShieldAlert, ArrowRight, Eye
+  Search, History, ShieldAlert, ArrowRight, Eye, ChevronLeft, ChevronRight
 } from "lucide-react";
 import Link from "next/link";
+import GlobalSkeleton from "@/components/GlobalSkeleton";
+
+const REJECTED_PAGE_SIZE = 12;
 
 function UserRejectedContent() {
   const userId = useUserStore((state) => state.user?.id);
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
 
   useEffect(() => {
     if (!userId) {
-      const timer = setTimeout(() => setLoading(false), 0);
-      return () => clearTimeout(timer);
+      const timer = window.setTimeout(() => setLoading(false), 0);
+      return () => window.clearTimeout(timer);
     }
-
-    let isMounted = true;
-
-    async function fetchData() {
-      try {
-        const res = await getRejectedResumes(userId);
-        if (isMounted && res.success) {
+    let cancelled = false;
+    getRejectedResumes(userId, {
+      page: currentPage,
+      limit: REJECTED_PAGE_SIZE,
+      search: debouncedSearch,
+    })
+      .then((res) => {
+        if (!cancelled && res.success) {
           setData(res.data ?? []);
+          setTotalPages(res.totalPages || 1);
+          setTotalCount(res.totalCount || 0);
         }
-      } catch (err) {
-        console.error("Fetch failed:", err);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    }
+      })
+      .catch((err) => console.error("Fetch failed:", err))
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [userId, currentPage, debouncedSearch]);
 
-    fetchData();
-    return () => { isMounted = false; };
-  }, [userId]);
-
-  const filtered = data.filter(item =>
-    item.resumeId?.originalName?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
-  if (!userId && loading) {
-    return (
-      <div className="h-screen flex items-center justify-center bg-gray-50">
-        <Loader2 className="animate-spin text-black" size={40} />
-      </div>
-    );
+  if ((!userId && loading) || (loading && data.length === 0)) {
+    return <GlobalSkeleton type="grid" count={6} />;
   }
 
-  if (loading) return (
-    <div className="h-screen flex flex-col items-center justify-center gap-6 bg-gray-50">
-      <Loader2 className="animate-spin text-black" size={40} />
-      <p className={`${passero.className} text-[10px] uppercase tracking-[5px] text-slate-400`}>
-        Syncing Rejection Logs...
-      </p>
-    </div>
-  );
-
   return (
-    <div className="p-8 md:p-16 max-w-7xl mx-auto min-h-screen bg-gray-50">
+    <div className="p-4 sm:p-8 md:p-16 max-w-7xl mx-auto min-h-screen bg-gray-50">
 
       {/* ── HEADER ── */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-8 mb-16">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-8 mb-12 sm:mb-16">
         <div className="space-y-2">
           <div className="flex items-center gap-3 mb-4">
             <div className="bg-red-600 p-1.5 rounded-md">
@@ -76,7 +74,7 @@ function UserRejectedContent() {
               Quality Control
             </span>
           </div>
-          <h1 className={`${passero.className} text-6xl uppercase tracking-tighter text-black leading-none`}>
+          <h1 className={`${passero.className} text-4xl sm:text-6xl uppercase tracking-tighter text-black leading-none`}>
             Needs <span className="text-red-600">Rework</span>
           </h1>
           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.3em] flex items-center gap-3 pt-4">
@@ -89,7 +87,7 @@ function UserRejectedContent() {
         <div className="bg-white border-2 border-black p-6 rounded-3xl shadow-[8px_8px_0px_0px_rgba(0,0,0,1)]">
           <div className="text-right">
             <span className="block text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1">Items Flagged</span>
-            <span className="text-4xl font-black text-black leading-none italic">{data.length}</span>
+            <span className="text-4xl font-black text-black leading-none italic">{totalCount}</span>
           </div>
         </div>
       </div>
@@ -115,15 +113,16 @@ function UserRejectedContent() {
       </div>
 
       {/* ── GRID ── */}
-      {filtered.length === 0 ? (
+      {data.length === 0 ? (
         <div className="bg-white border-2 border-dashed border-slate-200 rounded-[3rem] py-32 text-center">
           <History className="mx-auto text-slate-200 mb-6" size={64} />
           <h3 className={`${passero.className} text-black uppercase text-sm tracking-[5px]`}>System Clean</h3>
           <p className="text-[9px] font-bold text-slate-400 uppercase mt-4">Zero items in rejection queue</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {filtered.map((item) => (
+        <div className="space-y-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+            {data.map((item) => (
             <div
               key={item._id}
               className="group bg-white border-2 border-slate-200 p-8 rounded-[2.5rem] hover:border-red-400 hover:shadow-xl hover:shadow-red-50 transition-all duration-300 relative overflow-hidden"
@@ -168,6 +167,29 @@ function UserRejectedContent() {
               </Link>
             </div>
           ))}
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between bg-white border border-slate-200 rounded-2xl px-6 py-3">
+              <button
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-black disabled:opacity-30 cursor-pointer"
+              >
+                <ChevronLeft size={14} /> Prev
+              </button>
+              <span className="text-[10px] font-mono font-bold uppercase text-slate-400">
+                Page {currentPage} / {totalPages}
+              </span>
+              <button
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-black disabled:opacity-30 cursor-pointer"
+              >
+                Next <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
         </div>
       )}
 

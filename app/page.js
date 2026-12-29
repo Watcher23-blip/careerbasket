@@ -1,31 +1,23 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 
-// Helper to force a fast, optimal loading state delay window
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+export default async function Home() {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const session = verifySessionToken(token);
 
-async function AuthHandler() {
-  // Wait for an optimal execution block (~1 second) instead of a heavy 5-second lock
-  const [cookieStore] = await Promise.all([
-    cookies(),
-    delay(3000) 
-  ]);
-
-  const role = cookieStore.get('role')?.value;
-
-  if (!role) redirect('/login');
-  
-  if (role === 'admin') {
-    redirect('/admin');
-  } else if (role === 'user') {
-    redirect('/user');
-  } else {
-    redirect('/login');
+  if (!session) {
+    redirect("/login");
   }
 
-  return null;
-}
+  if (session.role === "admin") {
+    redirect("/admin");
+  }
 
-export default function Home() {
-  return <AuthHandler />;
+  if (session.role === "user") {
+    redirect("/user");
+  }
+
+  redirect("/login");
 }

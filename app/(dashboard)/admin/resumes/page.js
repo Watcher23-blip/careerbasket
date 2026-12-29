@@ -1,14 +1,13 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { getResumes } from "@/app/actions/resume";
-import { useAdminStore } from "@/store/useAdminStore"; // Connecting global pool states
-import { motion, AnimatePresence } from "framer-motion";
 import {
   FileText, ChevronLeft, ChevronRight, Eye,
   Database, Search, Loader2, X
 } from "lucide-react";
 import { passero, ubuntu, robotoSlab } from "@/lib/fonts";
+import GlobalSkeleton from "@/components/GlobalSkeleton";
 
 export default function ResumesPage() {
   const [resumes, setResumes] = useState([]);
@@ -32,26 +31,22 @@ export default function ResumesPage() {
     return () => clearTimeout(handler);
   }, [searchInput]);
 
-  const loadData = useCallback(async (targetPage, currentSearch) => {
-    setLoading(true);
-    try {
-      const result = await getResumes(targetPage, limit, currentSearch);
-      if (result.success) {
-        setResumes(result.data);
-        setTotalPages(result.totalPages);
-        setTotalCount(result.totalResumes);
-      }
-    } catch (error) {
-      console.error("Master Registry Sync Error:", error);
-    } finally {
-      setLoading(false);
-    }
-  }, [limit]);
-
-  // Fired strictly when page indices or verified debounced searches alter values
   useEffect(() => {
-    loadData(page, debouncedSearch);
-  }, [page, debouncedSearch, loadData]);
+    let cancelled = false;
+    getResumes(page, limit, debouncedSearch)
+      .then((result) => {
+        if (!cancelled && result.success) {
+          setResumes(result.data);
+          setTotalPages(result.totalPages);
+          setTotalCount(result.totalResumes);
+        }
+      })
+      .catch((error) => console.error("Master Registry Sync Error:", error))
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [page, debouncedSearch, limit]);
 
   const handleClearSearch = () => {
     setSearchInput("");
@@ -59,13 +54,17 @@ export default function ResumesPage() {
     setPage(1);
   };
 
+  if (loading && resumes.length === 0) {
+    return <GlobalSkeleton type="table" count={5} />;
+  }
+
   return (
-    <div className={`p-6 md:p-10 max-w-7xl mx-auto space-y-6 bg-slate-50 min-h-screen text-slate-900 ${ubuntu.className}`}>
+    <div className={`p-4 sm:p-6 md:p-10 max-w-7xl mx-auto space-y-6 bg-slate-50 min-h-screen text-slate-900 ${ubuntu.className}`}>
 
       {/* --- HEADER CONTROLS --- */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-8">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-6 sm:pb-8">
         <div>
-          <h1 className={`${robotoSlab.className} text-4xl font-black uppercase tracking-tight`}>
+          <h1 className={`${robotoSlab.className} text-3xl sm:text-4xl font-black uppercase tracking-tight`}>
             Resume <span className="text-blue-600 font-light">Inventory</span>
           </h1>
           <p className="text-[9px] font-mono tracking-widest text-zinc-400 mt-1 uppercase">
@@ -100,21 +99,14 @@ export default function ResumesPage() {
       {/* --- DATA VIEWS TABLE MATRIX --- */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden relative">
 
-        <AnimatePresence>
-          {loading && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-white/60 backdrop-blur-xs z-20 flex items-center justify-center"
-            >
-              <div className="flex flex-col items-center gap-2">
-                <Loader2 className="animate-spin text-black" size={24} />
-                <span className={`${passero.className} text-[9px] uppercase tracking-[3px] text-slate-400`}>Syncing Registry...</span>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {loading && (
+          <div className="absolute inset-0 bg-white/80 z-20 flex items-center justify-center">
+            <div className="flex flex-col items-center gap-2">
+              <Loader2 className="animate-spin text-black" size={24} />
+              <span className={`${passero.className} text-[9px] uppercase tracking-[3px] text-slate-400`}>Syncing Registry...</span>
+            </div>
+          </div>
+        )}
 
         <div className="overflow-x-auto min-h-[26rem]"> 
           <table className="w-full text-left border-collapse">
@@ -128,17 +120,12 @@ export default function ResumesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium">
-              <AnimatePresence mode="popLayout">
-                {resumes.length > 0 ? (
-                  resumes.map((res, i) => (
-                    <motion.tr
-                      key={res._id}
-                      initial={{ opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.99 }}
-                      transition={{ duration: 0.15, delay: Math.min(i * 0.03, 0.15) }}
-                      className="hover:bg-slate-50/60 transition-colors group"
-                    >
+              {resumes.length > 0 ? (
+                resumes.map((res) => (
+                  <tr
+                    key={res._id}
+                    className="hover:bg-slate-50/60 transition-colors group"
+                  >
                       <td className="p-5">
                         <span className="text-[9px] font-mono font-black text-blue-600 bg-blue-50/60 border border-blue-100 px-2 py-0.5 rounded">
                           RES-{String(res.resumeNo).padStart(3, '0')}
@@ -146,7 +133,7 @@ export default function ResumesPage() {
                       </td>
                       <td className="p-5">
                         <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 bg-slate-100 text-slate-500 rounded-lg flex items-center justify-center shrink-0 group-hover:bg-black group-hover:text-white transition-all shadow-xs">
+                          <div className="w-8 h-8 bg-slate-100 text-slate-500 rounded-lg flex items-center justify-center shrink-0 group-hover:bg-black group-hover:text-white transition-colors shadow-xs">
                             <FileText size={14} />
                           </div>
                           <div className="flex flex-col max-w-xs md:max-w-md min-w-0">
@@ -168,13 +155,13 @@ export default function ResumesPage() {
                           href={res.fileData || res.fileUrl} 
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 text-slate-600 hover:text-black border border-slate-200 hover:border-black bg-white px-3 py-1.5 rounded-xl transition-all shadow-xs active:scale-97 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 text-slate-600 hover:text-black border border-slate-200 hover:border-black bg-white px-3 py-1.5 rounded-xl transition-colors shadow-xs active:scale-97 cursor-pointer"
                         >
                           <Eye size={12} />
                           <span className="text-[9px] font-black uppercase tracking-wider">Open</span>
                         </a>
                       </td>
-                    </motion.tr>
+                    </tr>
                   ))
                 ) : !loading && (
                   <tr>
@@ -186,7 +173,6 @@ export default function ResumesPage() {
                     </td>
                   </tr>
                 )}
-              </AnimatePresence>
             </tbody>
           </table>
         </div>

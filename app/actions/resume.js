@@ -2,16 +2,19 @@
 
 import connectDB from "@/lib/db";
 import Resume from "@/models/Resume";
-import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import cloudinary from "@/lib/cloudinary"; 
 import crypto from "crypto";
+import { requireAdmin } from "@/lib/auth";
 
 export async function uploadBulkResumes(formData) {
   try {
+    const auth = await requireAdmin();
+    if (!auth.ok) {
+      return { success: false, error: auth.error };
+    }
     await connectDB();
-    const cookieStore = await cookies();
-    const adminId = cookieStore.get("userId")?.value;
+    const adminId = auth.session.userId;
 
     const files = formData.getAll("files");
     if (!files || files.length === 0) {
@@ -104,27 +107,37 @@ export async function uploadBulkResumes(formData) {
     return { success: false, error: error.message || "Unknown transmission crash." };
   }
 }
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export async function getResumes(page = 1, limit = 5, search = "") {
   try {
+    const auth = await requireAdmin();
+    if (!auth.ok) return { success: false, error: auth.error };
     await connectDB();
-    const skip = (page - 1) * limit;
+    const safeLimit = Math.min(Math.max(Number(limit) || 5, 1), 100);
+    const safePage = Math.max(Number(page) || 1, 1);
+    const skip = (safePage - 1) * safeLimit;
 
     let query = {};
-    if (search) {
+    const cleanSearch = search?.trim();
+    if (cleanSearch) {
+      const regex = new RegExp(escapeRegex(cleanSearch), "i");
       query = {
         $or: [
-          { originalName: { $regex: search, $options: "i" } },
-          { resumeNo: isNaN(search) ? undefined : Number(search) },
-        ].filter(Boolean),
+          { originalName: regex },
+          ...(isNaN(cleanSearch) ? [] : [{ resumeNo: Number(cleanSearch) }]),
+        ],
       };
     }
 
     const [resumes, total] = await Promise.all([
       Resume.find(query)
-        .select("-fileData")
+        .select("resumeNo uniqueId originalName fileUrl fileSize totalHits createdAt")
         .sort({ createdAt: -1 })
         .skip(skip)
-        .limit(limit)
+        .limit(safeLimit)
         .lean(),
       Resume.countDocuments(query),
     ]);
@@ -132,7 +145,7 @@ export async function getResumes(page = 1, limit = 5, search = "") {
     return {
       success: true,
       data: JSON.parse(JSON.stringify(resumes)),
-      totalPages: Math.ceil(total / limit),
+      totalPages: Math.max(1, Math.ceil(total / safeLimit)),
       totalResumes: total,
     };
   } catch (error) {

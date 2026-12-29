@@ -1,9 +1,8 @@
-import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import Sidebar from "@/components/Sidebar";
 import ClientInitializer from "@/components/ClientInitializer";
-import connectDB from "@/lib/db";
-import User from "@/models/User";
+import { getServerSessionUser } from "@/lib/auth";
 import ResumeInstance from "@/models/ResumeInstance"; 
 import { passero } from "@/lib/fonts";
 import { Loader2 } from "lucide-react";
@@ -19,65 +18,49 @@ export default function DashboardLayout({ children }) {
 }
 
 async function DashboardAsyncContent({ children }) {
-  const cookieStore = await cookies();
-  const userId = cookieStore.get('userId')?.value;
+  const userDoc = await getServerSessionUser();
+  if (!userDoc) {
+    redirect('/login');
+  }
 
-  await connectDB();
+  const fullUser = JSON.parse(JSON.stringify(userDoc));
+  let todayCount = 0;
 
-  let fullUser = null;
-  let todayCount = 0; 
+  // Only regular users track daily completed counts; skip this DB query for admins
+  if (fullUser.role === 'user') {
+    const istString = new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" });
+    const localIstDate = new Date(istString);
 
-  if (userId) {
-    const userDoc = await User.findById(userId).select("-password").lean();
-    if (userDoc) {
-      fullUser = JSON.parse(JSON.stringify(userDoc));
+    const year = localIstDate.getFullYear();
+    const month = localIstDate.getMonth();
+    const date = localIstDate.getDate();
+    const pad = (num) => String(num).padStart(2, '0');
 
-      // ── ⚡ CLEAN TIMEZONE-AWARE CALCULATOR MATRIX ──
-      const istString = new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" });
-      const localIstDate = new Date(istString);
+    const formattedIstMidnight = `${year}-${pad(month + 1)}-${pad(date)}T00:00:00+05:30`;
+    const startOfToday = new Date(formattedIstMidnight);
 
-      // Extract explicit local calendar integers relative to India
-      const year = localIstDate.getFullYear();
-      const month = localIstDate.getMonth();
-      const date = localIstDate.getDate();
+    todayCount = await ResumeInstance.countDocuments({
+      userId: userDoc._id,
+      status: { $in: ["submitted", "saved", "approved", "re-assigned", "review", "rejected"] },
+      updatedAt: { $gte: startOfToday }
+    });
+  }
 
-      // Helper to add leading zeros for ISO compliance
-      const pad = (num) => String(num).padStart(2, '0');
-
-      // Force explicit ISO string parsing locked to India's (+05:30) offset
-      const formattedIstMidnight = `${year}-${pad(month + 1)}-${pad(date)}T00:00:00+05:30`;
-      const startOfToday = new Date(formattedIstMidnight);
-
-      // Track from 12:00 AM IST onwards on serverless hosts
-      todayCount = await ResumeInstance.countDocuments({
-        userId: fullUser._id,
-        status: { $in: ["submitted", "saved", "approved", "re-assigned", "review", "rejected"] },
-        updatedAt: { $gte: startOfToday } 
-      });
-    }
-  } // 👈 FIXED: Closed out the userDoc query check cleanly
-
-  const userData = fullUser ? {
+  const userData = {
     id: fullUser._id,
     role: fullUser.role,
     name: fullUser.name,
     email: fullUser.email,
     stats: {
       ...(fullUser.stats || {}),
-      todayCompletedCount: todayCount 
+      todayCompletedCount: todayCount,
     },
     kycStatus: fullUser.kycStatus || 'pending',
     bankDetailsStatus: fullUser.bankDetailsStatus || 'pending',
-    kycDetails: fullUser.kycDetails || {},
-    bankDetails: fullUser.bankDetails || {},
-    endDate: fullUser.endDate || {},
-    startDate: fullUser.startDate || {},
+    endDate: fullUser.endDate || null,
+    startDate: fullUser.startDate || fullUser.createdAt || null,
     isActive: fullUser.isActive || false,
     loginId: fullUser.loginId || null,
-  } : {
-    id: userId || null,
-    role: cookieStore.get('role')?.value || 'user',
-    name: cookieStore.get('userName')?.value || 'User',
   };
 
   return (
@@ -85,7 +68,7 @@ async function DashboardAsyncContent({ children }) {
       <ClientInitializer user={userData} />
       <Sidebar initialUser={userData} />
 
-      <main className="flex-1 ml-64 flex flex-col min-w-0 transition-all duration-500 overflow-x-hidden">
+      <main className="flex-1 ml-0 lg:ml-64 pt-14 lg:pt-0 flex flex-col min-w-0 overflow-x-hidden">
         <div className="w-full">{children}</div>
       </main>
     </>

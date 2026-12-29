@@ -32,8 +32,8 @@ export default function AdminTicketClient({ initialQueries, initialSelectedId })
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] p-8 text-left font-sans">
-      <div className="max-w-[1600px] mx-auto space-y-10">
+    <div className="min-h-screen bg-[#F8FAFC] p-4 sm:p-8 text-left font-sans">
+      <div className="max-w-[1600px] mx-auto space-y-8 sm:space-y-10">
         
         {/* Header with Search */}
         <div className="flex flex-col md:flex-row justify-between items-end gap-6">
@@ -89,17 +89,17 @@ export default function AdminTicketClient({ initialQueries, initialSelectedId })
 
       {/* ─── FULL SCREEN CHAT MODAL ─── */}
       {activeTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 md:p-12 bg-slate-900/60 backdrop-blur-md animate-in fade-in duration-300">
-          <div className="w-full max-w-7xl h-full bg-white rounded-[3.5rem] shadow-2xl overflow-hidden flex flex-col relative">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-12 bg-slate-900/75">
+          <div className="w-full max-w-7xl h-full bg-white rounded-3xl sm:rounded-[3.5rem] shadow-2xl overflow-hidden flex flex-col relative">
             
             {/* Modal Header */}
-            <div className="p-8 border-b border-slate-100 flex justify-between items-center bg-white z-10">
-              <div className="flex items-center gap-6">
-                 <button onClick={() => setActiveTicket(null)} className="p-3 bg-slate-50 text-slate-400 rounded-2xl hover:text-red-500 hover:bg-red-50 transition-all">
+            <div className="p-4 sm:p-8 border-b border-slate-100 flex flex-wrap justify-between items-center gap-4 bg-white z-10">
+              <div className="flex items-center gap-3 sm:gap-6 min-w-0">
+                 <button onClick={() => setActiveTicket(null)} className="p-3 bg-slate-50 text-slate-400 rounded-2xl hover:text-red-500 hover:bg-red-50 transition-colors shrink-0">
                     <X size={20} />
                  </button>
-                 <div className="text-left">
-                    <h2 className="text-lg font-black uppercase text-slate-900 tracking-tight">{activeTicket.subject}</h2>
+                 <div className="text-left min-w-0">
+                    <h2 className="text-base sm:text-lg font-black uppercase text-slate-900 tracking-tight truncate">{activeTicket.subject}</h2>
                     <div className="flex items-center gap-3 mt-1">
                       <span className="text-[9px] font-black text-violet-600 uppercase tracking-widest italic">{activeTicket.user?.name}</span>
                       <div className="w-1 h-1 bg-slate-200 rounded-full" />
@@ -108,19 +108,19 @@ export default function AdminTicketClient({ initialQueries, initialSelectedId })
                  </div>
               </div>
 
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                  {activeTicket.status === 'open' && (
                    <button 
                     onClick={() => handleResolve(activeTicket._id)}
                     disabled={isPending}
-                    className="px-8 py-3 bg-emerald-50 text-emerald-600 border border-emerald-100 rounded-2xl text-[9px] font-black uppercase tracking-widest hover:bg-emerald-600 hover:text-white transition-all flex items-center gap-2"
+                    className="px-5 sm:px-8 py-3 bg-emerald-50 text-emerald-600 border border-emerald-100 rounded-2xl text-[9px] font-black uppercase tracking-widest hover:bg-emerald-600 hover:text-white transition-colors flex items-center gap-2 disabled:opacity-50 cursor-pointer"
                    >
-                    <CheckCircle size={14} /> Resolve Ticket
+                    <CheckCircle size={14} /> {isPending ? "Resolving..." : "Resolve Ticket"}
                    </button>
                  )}
                  <Link 
                   href={`/admin/user/${activeTicket.user?._id}`}
-                  className="px-8 py-3 bg-slate-900 text-white rounded-2xl text-[9px] font-black uppercase tracking-widest hover:bg-violet-600 transition-all flex items-center gap-2 shadow-xl shadow-slate-200"
+                  className="px-5 sm:px-8 py-3 bg-slate-900 text-white rounded-2xl text-[9px] font-black uppercase tracking-widest hover:bg-violet-600 transition-colors flex items-center gap-2 shadow-xl shadow-slate-200"
                  >
                     <UserIcon size={14} /> Profile Node
                  </Link>

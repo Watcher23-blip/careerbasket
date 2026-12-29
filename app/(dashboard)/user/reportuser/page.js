@@ -1,20 +1,13 @@
 "use client";
 
-import { useMemo, useState, useEffect } from "react";
+import { useMemo } from "react";
 import { useUserStore } from "@/store/useUserStore";
 import { passero, robotoSlab } from "@/lib/fonts";
 import { Wallet, Target, Award, Clock, ShieldCheck } from "lucide-react";
+import LiveClock from "@/components/LiveClock";
 
 export default function UserReportPage() {
-  const { user } = useUserStore();
-  const [currentTime, setCurrentTime] = useState("");
-
-  useEffect(() => {
-    const tick = () => setCurrentTime(new Date().toLocaleTimeString());
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const user = useUserStore((s) => s.user);
 
   const stats = useMemo(() => {
     const approved = user?.stats?.approvedCount || 0;
@@ -65,7 +58,7 @@ export default function UserReportPage() {
             </div>
           </div>
           <div className="bg-neutral-100 px-3 py-1.5 rounded border border-neutral-200 font-mono text-xs text-neutral-600">
-            {currentTime || "00:00:00"}
+            <LiveClock hour12={false} fallback="00:00:00" />
           </div>
         </header>
 

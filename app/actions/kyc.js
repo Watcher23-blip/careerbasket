@@ -7,17 +7,18 @@ import { revalidatePath } from "next/cache";
 import cloudinary from "@/lib/cloudinary";
 import { uploadToCloudinary } from "@/lib/cloudinary";
 import User from "@/models/User";
+import { requireSelfOrAdmin } from "@/lib/auth";
 
 export async function submitBankDetails(userId, bankPayload) {
   try {
+    const auth = await requireSelfOrAdmin(userId);
+    if (!auth.ok) return { success: false, error: auth.error };
     await connectDB();
 
-    // DEBUG LOG 1: Check what exactly is arriving from the frontend
-    console.log("🚀 [Incoming Payload]:", JSON.stringify(bankPayload, null, 2));
+    const targetUserId = auth.session.role === "admin" && userId ? userId : auth.session.userId;
+    if (!targetUserId) throw new Error("User ID is missing");
 
-    if (!userId) throw new Error("User ID is missing");
-
-    const userObjectId = new mongoose.Types.ObjectId(userId);
+    const userObjectId = new mongoose.Types.ObjectId(targetUserId);
 
     // Prepare the update object
     const updateData = {
@@ -38,8 +39,6 @@ export async function submitBankDetails(userId, bankPayload) {
     };
 
     // DEBUG LOG 3: Check the final object being sent to MongoDB
-    console.log("📦 [Final DB Update Object]:", JSON.stringify(updateData, null, 2));
-
     const result = await Kyc.findOneAndUpdate(
       { userId: userObjectId },
       { $set: updateData },
@@ -49,9 +48,6 @@ export async function submitBankDetails(userId, bankPayload) {
         runValidators: true
       }
     );
-
-    // DEBUG LOG 4: See exactly what MongoDB saved
-    console.log("✅ [DB Saved Result]:", JSON.stringify(result.bankDetails.data, null, 2));
 
     revalidatePath("/user/profile");
     return {
@@ -68,19 +64,23 @@ export async function submitBankDetails(userId, bankPayload) {
 
 export async function submitKycWithFiles(userId, formData) {
   try {
+    const auth = await requireSelfOrAdmin(userId);
+    if (!auth.ok) return { success: false, error: auth.error };
     await connectDB();
-    if (!userId) throw new Error("User ID is missing");
+
+    const targetUserId = auth.session.role === "admin" && userId ? userId : auth.session.userId;
+    if (!targetUserId) throw new Error("User ID is missing");
 
     const idFile = formData.get("idFile");
     const addrFile = formData.get("addrFile");
 
     // 1. Parallel media streaming loops over to Cloudinary bucket nodes
     const [idFileUrl, addrFileUrl] = await Promise.all([
-      idFile && idFile.size > 0 ? uploadToCloudinary(idFile, userId, "id_proof") : null,
-      addrFile && addrFile.size > 0 ? uploadToCloudinary(addrFile, userId, "address_proof") : null
+      idFile && idFile.size > 0 ? uploadToCloudinary(idFile, targetUserId, "id_proof") : null,
+      addrFile && addrFile.size > 0 ? uploadToCloudinary(addrFile, targetUserId, "address_proof") : null
     ]);
 
-    const userObjectId = new mongoose.Types.ObjectId(userId);
+    const userObjectId = new mongoose.Types.ObjectId(targetUserId);
 
     // 2. ✅ FIX: Restructure nested keys directly instead of flattening via dots
     const updateData = {
@@ -101,8 +101,8 @@ export async function submitKycWithFiles(userId, formData) {
       lastUpdated: new Date(),
     };
 
-    // 3. Commit update to your KYC collection tracker node
-    const result = await Kyc.findOneAndUpdate(
+    // 3. Commit update (KycSchema post('findOneAndUpdate') hook syncs User.kycStatus)
+    await Kyc.findOneAndUpdate(
       { userId: userObjectId },
       { $set: updateData },
       {
@@ -111,13 +111,6 @@ export async function submitKycWithFiles(userId, formData) {
         runValidators: true
       }
     );
-
-    // 4. ✅ FIX: Run fallback status hook execution updates for findOneAndUpdate actions
-    await User.findByIdAndUpdate(userObjectId, {
-      kycStatus: "pending"
-    });
-
-    console.log("✅ KYC Sync Result:", result ? "Pending Review Updated" : "Failed");
 
     revalidatePath("/user/profile");
     return {
@@ -134,9 +127,12 @@ export async function submitKycWithFiles(userId, formData) {
 
 export async function getKycRecord(userId) {
   try {
+    const auth = await requireSelfOrAdmin(userId);
+    if (!auth.ok) return { success: false, error: auth.error };
     await connectDB();
+    const targetUserId = auth.session.role === "admin" && userId ? userId : auth.session.userId;
     // Yahan hum database se fresh data nikaal rahe hain
-    const record = await Kyc.findOne({ userId }).lean();
+    const record = await Kyc.findOne({ userId: targetUserId }).lean();
 
     if (!record) return { success: true, data: null };
 

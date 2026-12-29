@@ -46,10 +46,10 @@ const ResumeInstanceSchema = new mongoose.Schema({
 
 // Prevention: Ek user ek resume par dubara entry nahi kar sakta
 ResumeInstanceSchema.index({ resumeId: 1, userId: 1 }, { unique: true });
-// Add these at the bottom of your ResumeInstance Schema file
-ResumeInstanceSchema.index({ status: 1 });
-
-ResumeInstanceSchema.index({ updatedAt: -1 }); // Crucial for fast "Latest First" sorting
+ResumeInstanceSchema.index({ userId: 1, status: 1, updatedAt: -1 });
+ResumeInstanceSchema.index({ userId: 1, status: 1, submittedAt: -1 });
+ResumeInstanceSchema.index({ status: 1, updatedAt: -1 });
+ResumeInstanceSchema.index({ createdAt: -1, status: 1 });
 
 export default mongoose.models.ResumeInstance ||
   mongoose.model("ResumeInstance", ResumeInstanceSchema, "resumeinstances");

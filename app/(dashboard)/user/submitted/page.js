@@ -1,60 +1,63 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { getSubmittedResumes } from "@/app/actions/userWork";
 import { useUserStore } from "@/store/useUserStore";
 import {
-  Search, Loader2, FileText, ChevronLeft, ChevronRight, Eye , BookMarked,
-  Bookmark,
+  Search, Loader2, FileText, ChevronLeft, ChevronRight, Eye, BookMarked,
 } from "lucide-react";
 import Link from "next/link";
 import dynamic from 'next/dynamic';
 import { passero } from "@/lib/fonts";
-
-
+import GlobalSkeleton from "@/components/GlobalSkeleton";
 
 function SubmittedContent() {
   const userId = useUserStore((state) => state.user?.id);
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   
-  // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
     if (!userId) {
-      setLoading(false);
-      return;
+      const timer = window.setTimeout(() => setLoading(false), 0);
+      return () => window.clearTimeout(timer);
     }
-    let isSubscribed = true;
-    async function fetchData() {
-      try {
-        const res = await getSubmittedResumes(userId);
-        if (isSubscribed && res.success) {
+    let cancelled = false;
+    getSubmittedResumes(userId, {
+      page: currentPage,
+      limit: itemsPerPage,
+      search: debouncedSearch,
+    })
+      .then((res) => {
+        if (!cancelled && res.success) {
           setData(res.data);
+          setTotalCount(res.totalCount || 0);
+          setTotalPages(res.totalPages || 1);
         }
-      } catch (err) {
-        console.error("Fetch Error:", err);
-      } finally {
-        if (isSubscribed) setLoading(false);
-      }
-    }
-    fetchData();
-    return () => { isSubscribed = false; };
-  }, [userId]);
+      })
+      .catch((err) => console.error("Fetch Error:", err))
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [userId, currentPage, debouncedSearch]);
 
-  const filtered = data.filter(item =>
-    item.resumeId?.originalName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    item._id.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
-  // Pagination Logic
-  const indexOfLastItem = currentPage * itemsPerPage;
-  const indexOfFirstItem = indexOfLastItem - itemsPerPage;
-  const currentItems = filtered.slice(indexOfFirstItem, indexOfLastItem);
-  const totalPages = Math.ceil(filtered.length / itemsPerPage);
+  const indexOfFirstItem = (currentPage - 1) * itemsPerPage;
+  const indexOfLastItem = indexOfFirstItem + itemsPerPage;
 
   const getStatusStyle = (status) => {
     switch (status) {
@@ -64,15 +67,10 @@ function SubmittedContent() {
     }
   };
 
-  if (loading) return (
-    <div className="h-96 flex flex-col items-center justify-center gap-4">
-      <Loader2 className="animate-spin text-violet-600" size={32} />
-      <p className="text-sm text-slate-500">Loading history...</p>
-    </div>
-  );
+  if (loading && data.length === 0) return <GlobalSkeleton type="table" count={6} />;
 
   return (
-    <div className="p-6 md:p-12  mx-auto min-h-screen ">
+    <div className="p-4 sm:p-6 md:p-12 mx-auto min-h-screen">
       {/* Header */}
       <div className="space-y-6">
         <div className="flex items-center ">
@@ -88,7 +86,7 @@ function SubmittedContent() {
         </div>
 
         <div className="space-y-2">
-          <h1 className={`${passero.className} text-6xl uppercase italic text-slate-900 leading-none tracking-tighter`}>
+          <h1 className={`${passero.className} text-3xl sm:text-5xl lg:text-6xl uppercase italic text-slate-900 leading-none tracking-tighter`}>
             All Submitted<span className="text-violet-600 drop-shadow-sm"> Resumes</span>
           </h1>
           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.4em] flex items-center gap-3">
@@ -120,7 +118,7 @@ function SubmittedContent() {
     <div className="text-right">
      
       <p className={`${passero.className} text-3xl text-violet-600 leading-none`}>
-        {filtered.length}
+        {totalCount}
       </p>
     </div>
     
@@ -144,7 +142,7 @@ function SubmittedContent() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {currentItems.length > 0 ? currentItems.map((item, index) => (
+              {data.length > 0 ? data.map((item, index) => (
                 <tr key={item._id} className="hover:bg-slate-50 transition-colors">
                   <td className="px-6 py-4 text-slate-500">{indexOfFirstItem + index + 1}</td>
                   <td className="px-6 py-4">
@@ -191,7 +189,7 @@ function SubmittedContent() {
       {totalPages > 1 && (
         <div className="flex items-center justify-between py-2">
           <p className="text-sm text-slate-500">
-            Showing {indexOfFirstItem + 1} to {Math.min(indexOfLastItem, filtered.length)} of {filtered.length}
+            Showing {indexOfFirstItem + 1} to {Math.min(indexOfLastItem, totalCount)} of {totalCount}
           </p>
           <div className="flex items-center gap-2">
             <button 

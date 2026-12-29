@@ -79,8 +79,10 @@ KycSchema.post('save', async function (doc) {
 // Post-Update hook (triggers on findOneAndUpdate queries)
 KycSchema.post('findOneAndUpdate', async function (doc) {
   if (doc) {
-    // Re-fetch document snapshot states to read fresh values cleanly
-    const updatedDoc = await mongoose.model("Kyc").findById(doc._id).lean();
+    const updatedDoc =
+      doc.documents || doc.bankDetails
+        ? doc
+        : await mongoose.model("Kyc").findById(doc._id).lean();
     if (updatedDoc) {
       await syncUserStatus(updatedDoc.userId, updatedDoc.documents?.status, updatedDoc.bankDetails?.status);
     }
@@ -102,5 +104,8 @@ async function syncUserStatus(userId, kycStatus, bankStatus) {
     console.error("User Status Sync Error:", err);
   }
 }
+
+KycSchema.index({ updatedAt: -1 });
+KycSchema.index({ "documents.status": 1, "bankDetails.status": 1, updatedAt: -1 });
 
 export default mongoose.models.Kyc || mongoose.model("Kyc", KycSchema);

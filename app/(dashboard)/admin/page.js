@@ -2,12 +2,11 @@
 
 import React, { useMemo, useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { useUserStore } from "@/store/useUserStore";
-import { useAdminStore } from "@/store/useAdminStore"; // Binding admin store hooks
 import { robotoSlab, ubuntu, passero } from "@/lib/fonts";
 import { fetchAdminLiveStats } from "@/app/actions/admin";
 import Chart from "chart.js/auto";
-import { create } from 'zustand'; // <-- ADD THIS LINE
+import LiveClock from "@/components/LiveClock";
+import GlobalSkeleton from "@/components/GlobalSkeleton";
 import {
   UploadCloud, Users, FileText, ArrowUpRight, Activity, 
   CalendarClock, MessageCircleQuestionMark, CheckCheck, 
@@ -18,7 +17,6 @@ import {
 export default function AdminPage() {
   const [adminStats, setAdminStats] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [currentTime, setCurrentTime] = useState("");
   
   // Explicitly reference the canvas storage container to completely clear rendering memory leaks
   const chartRef = useRef(null); 
@@ -37,13 +35,6 @@ export default function AdminPage() {
       }
     }
     getStats();
-  }, []);
-
-  useEffect(() => {
-    const tick = () => setCurrentTime(new Date().toLocaleTimeString("en-IN", { hour12: true }));
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
   }, []);
 
   const stats = useMemo(() => {
@@ -146,14 +137,7 @@ export default function AdminPage() {
   ];
 
   if (loading) {
-    return (
-      <div className="h-screen w-full flex items-center justify-center bg-white">
-        <div className="flex flex-col items-center gap-4">
-          <Loader2 className="animate-spin text-violet-600" size={40} />
-          <p className={`${passero.className} text-[11px] text-zinc-400 font-bold uppercase tracking-widest`}>Syncing Core Infrastructure...</p>
-        </div>
-      </div>
-    );
+    return <GlobalSkeleton type="stats" count={4} />;
   }
 
   const chartTotal = stats.chartData.reduce((a, d) => a + d.count, 0);
@@ -161,20 +145,20 @@ export default function AdminPage() {
   const chartAvg = Math.round(chartTotal / (stats.chartData.length || 1));
 
   return (
-    <div className={`min-h-screen bg-white p-6 lg:p-10 ${ubuntu.className} text-black animate-in fade-in duration-700`}>
-      <div className="max-w-7xl mx-auto space-y-10">
+    <div className={`min-h-screen bg-white p-4 sm:p-6 lg:p-10 ${ubuntu.className} text-black`}>
+      <div className="max-w-7xl mx-auto space-y-8 sm:space-y-10">
 
         {/* --- HEADER --- */}
-        <header className="flex flex-col md:flex-row justify-between items-center bg-white p-10 rounded-xl shadow-xl border-2 border-slate-100 relative overflow-hidden">
+        <header className="flex flex-col md:flex-row justify-between items-center bg-white p-6 sm:p-10 rounded-xl shadow-md border-2 border-slate-100 relative overflow-hidden gap-6">
           <div className="relative z-10 space-y-2 text-center md:text-left">
-            <h1 className={`${robotoSlab.className} text-6xl uppercase italic tracking-tighter leading-none`}>
+            <h1 className={`${robotoSlab.className} text-4xl sm:text-5xl lg:text-6xl uppercase italic tracking-tighter leading-none`}>
               Admin Panel
             </h1>
           </div>
-          <div className="mt-8 md:mt-0 flex items-center gap-8 bg-slate-50 p-6 rounded-[2rem]">
+          <div className="flex items-center gap-6 sm:gap-8 bg-slate-50 p-4 sm:p-6 rounded-[2rem]">
             <div className="text-right">
               <p className="text-[12px] text-black tracking-widest mb-1">Network Time</p>
-              <p className="text-xl font-bold tabular-nums text-violet-600">{currentTime || "--:--:--"}</p>
+              <LiveClock className="text-xl font-bold tabular-nums text-violet-600 block" />
             </div>
             <div className="w-14 h-14 bg-violet-700 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-violet-200">
               <CalendarClock size={24} />
@@ -186,22 +170,22 @@ export default function AdminPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {quickActions.map((action, i) => (
             <Link href={action.path} key={i} className="group">
-              <div className={`flex items-center justify-between px-8 h-24 rounded-xl transition-all duration-500 cursor-pointer shadow-sm border border-slate-100
+              <div className={`flex items-center justify-between px-6 sm:px-8 h-24 rounded-xl transition-colors duration-200 cursor-pointer shadow-sm border border-slate-100
                 ${action.isBlack ? 'bg-slate-900 text-white hover:bg-violet-600' : 'bg-white text-black hover:border-violet-600'}`}>
                 <div className="flex items-center gap-5">
-                  <div className={`transition-all duration-300 ${action.isBlack ? 'text-violet-400 group-hover:text-white' : 'text-black group-hover:text-violet-600'}`}>
+                  <div className={`transition-colors duration-200 ${action.isBlack ? 'text-violet-400 group-hover:text-white' : 'text-black group-hover:text-violet-600'}`}>
                     {action.icon}
                   </div>
                   <span className="text-[14px] font-semibold group-hover:underline underline-offset-8">{action.name}</span>
                 </div>
-                <ArrowUpRight size={18} className="opacity-20 group-hover:opacity-100 group-hover:translate-x-1 group-hover:-translate-y-1 transition-all" />
+                <ArrowUpRight size={18} className="opacity-20 group-hover:opacity-100 group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
               </div>
             </Link>
           ))}
         </div>
 
         {/* --- METRIC NODES --- */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           <MetricNode label="Activated Resumes" value={stats.totalInstances} sub="Total Resumes Started" type="violet" icon={<CheckCheck size={24} />} />
           <MetricNode label="Total Approved" value={stats.approved} sub="Approved Resumes Count" type="emerald" icon={<SquareCheckBig size={24} />} />
           <MetricNode label="Total Uploaded" value={stats.totalUploaded} sub="Total Resumes Count" type="red" icon={<FileChartLine size={24} />} />
@@ -210,7 +194,7 @@ export default function AdminPage() {
 
         {/* --- PIPELINE + LATENCY + STORAGE --- */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="col-span-2 bg-white border border-slate-100 rounded-xl shadow-sm p-8">
+          <div className="lg:col-span-2 bg-white border border-slate-100 rounded-xl shadow-sm p-6 sm:p-8">
             <div className="flex items-center gap-3 mb-8">
               <div className="w-9 h-9 rounded-xl bg-violet-50 flex items-center justify-center border border-violet-100">
                 <Activity size={18} className="text-violet-600" />
@@ -249,7 +233,7 @@ export default function AdminPage() {
                       </div>
                     </div>
                     <div className="w-full bg-slate-100 rounded-2xl h-2 overflow-hidden">
-                      <div className={`${stage.color} h-2 transition-all duration-700`} style={{ width: `${pct}%` }} />
+                      <div className={`${stage.color} h-2 origin-left transition-transform duration-500`} style={{ transform: `scaleX(${pct / 100})` }} />
                     </div>
                   </div>
                 );
@@ -291,8 +275,8 @@ export default function AdminPage() {
                 <p className="text-xs text-slate-400 mt-2">Last measured on page load</p>
               </div>
               <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                <div className={`h-2 rounded-full transition-all duration-700 ${stats.latency < 100 ? 'bg-emerald-500' : stats.latency < 300 ? 'bg-amber-500' : 'bg-red-500'}`}
-                  style={{ width: `${Math.min((stats.latency / 300) * 100, 100)}%` }} />
+                <div className={`h-2 rounded-full origin-left transition-transform duration-500 ${stats.latency < 100 ? 'bg-emerald-500' : stats.latency < 300 ? 'bg-amber-500' : 'bg-red-500'}`}
+                  style={{ transform: `scaleX(${Math.min(stats.latency / 300, 1)})` }} />
               </div>
             </div>
 
@@ -325,8 +309,8 @@ export default function AdminPage() {
                       <span className="text-slate-500">Used</span>
                       <span className="font-bold text-slate-800">{Math.round(512 * stats.dbUsage / 100)} MB</span>
                     </div>
-                    <div className="w-full bg-slate-100 rounded-full h-1.5">
-                      <div className={`h-1.5 rounded-full transition-all duration-700 ${stats.dbUsage < 60 ? 'bg-emerald-500' : stats.dbUsage < 80 ? 'bg-amber-500' : 'bg-red-500'}`} style={{ width: `${stats.dbUsage}%` }} />
+                    <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                      <div className={`h-1.5 rounded-full origin-left transition-transform duration-500 ${stats.dbUsage < 60 ? 'bg-emerald-500' : stats.dbUsage < 80 ? 'bg-amber-500' : 'bg-red-500'}`} style={{ transform: `scaleX(${stats.dbUsage / 100})` }} />
                     </div>
                   </div>
                 </div>
@@ -421,18 +405,17 @@ function MetricNode({ label, value, sub, type, icon }) {
   const theme = themes[type] || themes.violet;
 
   return (
-    <div className={`p-8 rounded-lg ${theme.bg} flex flex-row items-center justify-between h-48 shadow-xl relative overflow-hidden group`}>
-      <div className="absolute -top-10 -right-10 w-32 h-32 bg-white/5 rounded-full blur-3xl" />
+    <div className={`p-6 sm:p-8 rounded-lg ${theme.bg} flex flex-row items-center justify-between h-48 shadow-md relative overflow-hidden group`}>
       <div className="relative z-10 flex flex-col justify-between h-full py-1">
         <p className="text-[14px] font-bold text-white pb-4">{label}</p>
         <div>
-          <h2 className={`${robotoSlab.className} text-6xl font-bold leading-none text-white tracking-tighter`}>
+          <h2 className={`${robotoSlab.className} text-5xl sm:text-6xl font-bold leading-none text-white tracking-tighter`}>
             {value ?? 0}
           </h2>
           <p className="text-[12px] text-white mt-2 pt-4">{sub}</p>
         </div>
       </div>
-      <div className={`relative z-10 w-14 h-14 ${theme.iconBg} flex items-center justify-center backdrop-blur-md border border-white/5 shadow-inner`}>
+      <div className={`relative z-10 w-14 h-14 ${theme.iconBg} flex items-center justify-center rounded-xl border border-white/10 shadow-inner`}>
         <div className="text-white">
           {icon}
         </div>
