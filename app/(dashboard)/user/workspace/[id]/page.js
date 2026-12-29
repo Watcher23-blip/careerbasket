@@ -93,10 +93,22 @@ function WorkspaceContent() {
     const [mobileTab, setMobileTab] = useState("pdf");
     const [initialValues, setInitialValues] = useState(INITIAL_FORM_DATA);
     const [isFormComplete, setIsFormComplete] = useState(false);
+    const [toast, setToast] = useState(null);
+    const [showSkipConfirm, setShowSkipConfirm] = useState(false);
 
     const actionLockRef = useRef(false);
     const formDataRef = useRef({ ...INITIAL_FORM_DATA });
     const filledFieldsRef = useRef(new Set());
+
+    const notify = useCallback((message, type = "error") => {
+        setToast({ message, type });
+    }, []);
+
+    useEffect(() => {
+        if (!toast) return;
+        const t = setTimeout(() => setToast(null), 4000);
+        return () => clearTimeout(t);
+    }, [toast]);
 
     const isExpired = useMemo(() => {
         if (!userEndDate) return false;
@@ -160,7 +172,7 @@ function WorkspaceContent() {
         if (isReadOnly || globalError || isExpired || activeAction || actionLockRef.current) return;
 
         if (!isFormComplete) {
-            alert("Please fill in all fields before saving.");
+            notify("Please fill in all fields before saving.", "error");
             return;
         }
 
@@ -173,14 +185,13 @@ function WorkspaceContent() {
 
             if (res.success) {
                 if (res.newData) updateUser(res.newData);
-                alert(res.message || "Resume progress parked.");
                 router.push("/user/reassigned");
             } else {
-                alert(res.error || "Save failed.");
+                notify(res.error || "Save failed.", "error");
             }
         } catch (err) {
             console.error("🔥 Manual Save Crash:", err);
-            alert(`An error occurred: ${err.message}`);
+            notify(`An error occurred: ${err.message}`, "error");
         } finally {
             actionLockRef.current = false;
             setActiveAction(null);
@@ -189,13 +200,10 @@ function WorkspaceContent() {
 
     const handleSubmit = async () => {
         if (isReadOnly || globalError || isExpired || activeAction || actionLockRef.current) return;
-
         if (!isFormComplete) {
-            alert("Please fill in all fields before submitting.");
+            notify("Please fill in all fields before saving.", "error");
             return;
         }
-
-        if (!window.confirm("Submit this resume as final?")) return;
 
         actionLockRef.current = true;
         setActiveAction('submit');
@@ -205,21 +213,25 @@ function WorkspaceContent() {
                 if (res.newData) updateUser(res.newData);
                 router.push("/user/submitted");
             } else {
-                alert(res.error || "Submission failed.");
+                notify(res.error || "Submission failed.", "error");
             }
         } catch (err) {
             console.error("Submission Crash:", err);
-            alert("An error occurred during submission.");
+            notify("An error occurred during submission.", "error");
         } finally {
             actionLockRef.current = false;
             setActiveAction(null);
         }
     };
 
-    const handleSkip = async () => {
+    const handleSkip = () => {
         if (isReadOnly || globalError || isExpired || activeAction || actionLockRef.current) return;
+        setShowSkipConfirm(true);
+    };
 
-        if (!window.confirm("Skip this template layout and request the next available data file?")) return;
+    const confirmSkip = async () => {
+        setShowSkipConfirm(false);
+        if (isReadOnly || globalError || isExpired || activeAction || actionLockRef.current) return;
 
         actionLockRef.current = true;
         setActiveAction('skip');
@@ -230,14 +242,14 @@ function WorkspaceContent() {
                     router.push(`/user/workspace/${res.resumeId}`);
                     router.refresh();
                 } else {
-                    alert(res.message || "All files completed across system queues.");
+                    notify(res.message || "All files completed across system queues.", "success");
                     router.push("/user");
                 }
             } else {
-                alert(res.error || "Skip process rejected.");
+                notify(res.error || "Skip process rejected.", "error");
             }
         } catch {
-            alert("Internal worker script crash while executing skip.");
+            notify("Internal worker script crash while executing skip.", "error");
         } finally {
             actionLockRef.current = false;
             setActiveAction(null);
@@ -355,18 +367,16 @@ function WorkspaceContent() {
                 <button
                     type="button"
                     onClick={() => setMobileTab("pdf")}
-                    className={`py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer ${
-                        mobileTab === "pdf" ? "bg-black text-white" : "text-slate-600 hover:bg-white"
-                    }`}
+                    className={`py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer ${mobileTab === "pdf" ? "bg-black text-white" : "text-slate-600 hover:bg-white"
+                        }`}
                 >
                     Document PDF
                 </button>
                 <button
                     type="button"
                     onClick={() => setMobileTab("form")}
-                    className={`py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer ${
-                        mobileTab === "form" ? "bg-black text-white" : "text-slate-600 hover:bg-white"
-                    }`}
+                    className={`py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer ${mobileTab === "form" ? "bg-black text-white" : "text-slate-600 hover:bg-white"
+                        }`}
                 >
                     Extraction Form
                 </button>
@@ -465,6 +475,53 @@ function WorkspaceContent() {
                     </div>
                 </section>
             </main>
+
+            {toast && (
+                <div
+                    className={`fixed bottom-6 right-6 z-50 px-5 py-3.5 rounded-xl border-2 text-xs font-bold shadow-lg flex items-center gap-3 max-w-sm ${toast.type === "success"
+                            ? "bg-emerald-50 border-emerald-600 text-emerald-900"
+                            : "bg-red-50 border-red-600 text-red-900"
+                        }`}
+                >
+                    <span>{toast.message}</span>
+                    <button
+                        type="button"
+                        onClick={() => setToast(null)}
+                        className="text-[10px] font-black uppercase tracking-wider opacity-60 hover:opacity-100 cursor-pointer"
+                    >
+                        Dismiss
+                    </button>
+                </div>
+            )}
+
+            {showSkipConfirm && (
+                <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+                    <div className="bg-white border-2 border-black rounded-2xl p-6 max-w-sm w-full space-y-5 shadow-xl">
+                        <h4 className="text-sm font-black uppercase tracking-widest text-black">
+                            Skip Track?
+                        </h4>
+                        <p className="text-xs font-medium text-zinc-600 leading-relaxed">
+                            Skip this template layout and request the next available data file?
+                        </p>
+                        <div className="flex items-center justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setShowSkipConfirm(false)}
+                                className="px-4 py-2.5 rounded-xl border-2 border-zinc-200 text-[10px] font-black uppercase tracking-widest text-zinc-700 hover:border-black cursor-pointer"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                onClick={confirmSkip}
+                                className="px-4 py-2.5 rounded-xl bg-amber-400 border-2 border-amber-400 text-[10px] font-black uppercase tracking-widest text-white hover:bg-amber-500 cursor-pointer"
+                            >
+                                Skip File
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
@@ -484,7 +541,7 @@ const FormSection = memo(function FormSection({ icon, title, children }) {
 const Input = memo(function Input({ label, name, defaultValue, onChange, type = "text", disabled = false }) {
     return (
         <div className="space-y-1.5">
-            <label className="text-[12px] font-semibold tracking-widest text-zinc-800">{label}</label>
+            <label className="text-[12px] font-bold tracking-widest text-zinc-900">{label}</label>
             <input
                 type={type}
                 name={name}
@@ -505,7 +562,7 @@ const Input = memo(function Input({ label, name, defaultValue, onChange, type = 
 const DobInput = memo(function DobInput({ label, name, defaultValue, onChange, disabled = false }) {
     return (
         <div className="space-y-1.5">
-            <label className="text-[12px] font-semibold tracking-widest text-zinc-800">{label}</label>
+            <label className="text-[12px] font-bold tracking-widest text-zinc-900">{label}</label>
             <input
                 type="text"
                 name={name}
